@@ -143,16 +143,20 @@ connectivity right after hydration. The default copy is the neutral
   composable) and `ServiceWorkerUpdate` (`acceptServiceWorkerUpdate`, which
   posts `SKIP_WAITING`, waits for `controllerchange` and reloads once).
 - Services are available through package deep imports, for example
-  `@devopsplaybook.io/common-web/services/AuthService`. `AuthService`,
-  `PreferencesService` and `RefreshIntervalService` guard every `localStorage`
-  access through an internal `BrowserStorage` helper, so during SSR or with
-  blocked storage reads return their documented fallback and writes are no-ops.
+  `@devopsplaybook.io/common-web/services/AuthService`. `PreferencesService`
+  and `RefreshIntervalService` guard every `localStorage` access through the
+  shared `BrowserStorage` helper, and `AuthService` guards its own access,
+  including reading the `localStorage` property itself. During SSR or with
+  blocked storage (a `SecurityError` from a sandboxed iframe or privacy mode)
+  reads return their documented fallback and writes are no-ops.
 - `createAuthenticationStore()` returns the Pinia store definition; `Pinia`
   must be available in the consuming app.
 
 The canonical auth storage key is `auth_token`. During this compatibility
 release, `AUTH_TOKEN` and `AUTH_TOKEN_KEY` are read and migrated to the
-canonical key. Tokens remain in `localStorage`, matching existing applications.
+canonical key. Tokens remain in `localStorage`, matching existing applications;
+when storage is blocked the token is simply not persisted and `getToken()`
+returns `null` (see the guard above).
 When an authenticated token has entered the final 20% of its lifetime,
 `AuthService` renews it through `POST /api/users/session/refresh` in the
 background. `getToken()` and `getAuthHeader()` return the still-valid current
@@ -777,8 +781,9 @@ composables guard their browser-only access.
   the server renders `idle` (the card shows `Preparing a code…`); `LoginCodeService`
   touches no browser global and is safe to call from a server context.
 - `AuthService`, `PreferencesService` and `RefreshIntervalService` guard every
-  `localStorage` access: during SSR reads return their documented fallback and
-  writes are no-ops.
+  `localStorage` access, including reading the property itself: during SSR or
+  with blocked storage reads return their documented fallback and writes are
+  no-ops.
 
 Token storage, session renewal, `AUTH_UPDATED` propagation, cross-tab
 synchronisation and the opt-in Axios integration are browser-only: register the

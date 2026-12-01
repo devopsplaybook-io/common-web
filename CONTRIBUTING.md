@@ -67,9 +67,10 @@ version does not already exist. Do not publish manually from a developer
 machine.
 
 `PR Check` and `Main Build` use repository-local copies of the shared
-`common-utils` npm workflows until the shared versions adopt the
-production-only audit gate. See [Dependency audit
-policy](#dependency-audit-policy).
+`common-utils` npm workflows. The shared `reusable-npm-pr.yml` and
+`reusable-npm-merge.yml` already gate production dependencies only; the local
+copies are kept because they add this package's `typecheck` gate and the
+Playwright `theme-contrast` job. See [Dependency audit policy](#dependency-audit-policy).
 
 ## Dependency audit policy
 
@@ -87,22 +88,19 @@ shipped or executed inside a consuming application. A vulnerability that exists
 only in that toolchain is a build-environment risk, not a runtime risk for
 consumers.
 
-Accepted development-only advisories (2026-11-01, after the
-`follow-redirects` lockfile fix and the type-check toolchain):
+Accepted development-only advisories (2026-12-01, from `npm audit --json`
+against `package-lock.json`):
 
 | Advisory | Package | Severity | Path | Status |
 | --- | --- | --- | --- | --- |
-| GHSA-gcqx-w48m-w2h4 | `deepmerge` 4.3.1 (affected 4.2.0–4.3.1) | low | nuxt → @nuxt/nitro-server → nitropack → @rollup/plugin-node-resolve → deepmerge | No compatible release; npm's only suggested fix is downgrading Nuxt to 4.1.3, rejected |
-| GHSA-3g3m-2fjr-6pw4 | `glob` (affected 9.0.0–14.0.1) | moderate | Nuxt toolchain (@nuxt/nitro-server, nitropack, @vercel/nft, archiver, archiver-utils, zip-stream) and @vue/test-utils → js-beautify | npm's fix is downgrading @vue/test-utils to 2.4.11 or Nuxt to 4.1.3, rejected |
-| GHSA-g3hv-75wg-m249 | `minimatch` (affected <11.0.1) | moderate | @vue/test-utils → js-beautify → editorconfig → minimatch; also readdir-glob and archiver-utils | Same downgrade suggested, rejected |
+| GHSA-3g3m-2fjr-6pw4 | `glob` 13.0.6 (fixed in 13.0.7) | moderate | `@vue/test-utils` → `js-beautify` → `glob`; the package also depends on the vulnerable `minimatch` below | Non-breaking fix reported (`npm audit fix`); not applied in this documentation-only change |
+| GHSA-g3hv-75wg-m249 | `minimatch` 10.2.6 (fixed in 11.0.1) | moderate | `@vue/test-utils` → `js-beautify` → `editorconfig` → `minimatch`; `nuxt` → `@nuxt/nitro-server` → `nitropack` → `archiver` → `readdir-glob` → `minimatch`; and `glob` → `minimatch` | Only `npm audit fix --force` (downgrades `@vue/test-utils` to 2.4.0 or `nuxt` to 4.6.3), rejected |
 
-`npm audit` reports these three advisories as 17 entries (2 low, 15 moderate)
-because they are also aggregated through `@nuxt/nitro-server`,
-`@nuxt/vite-builder`, `@nuxt/vite-server`, `nitropack`, `nuxt`,
-`@vue/test-utils`, `archiver`, `archiver-utils`, `zip-stream`, `readdir-glob`,
-`@vercel/nft`, `@rollup/plugin-node-resolve`, `glob`, `minimatch`,
-`editorconfig`, `js-beautify` and `deepmerge`. Every entry is reachable only
-through `devDependencies`.
+`npm audit` reports these two advisories as 13 entries (0 low, 13 moderate)
+because they aggregate through `@nuxt/nitro-server`, `@nuxt/nitro-v3-server`,
+`@nuxt/vite-builder`, `@nuxt/vite-server`, `nuxt`, `nitropack`, `archiver`,
+`readdir-glob`, `@vue/test-utils`, `js-beautify`, `editorconfig`, `glob` and
+`minimatch`. Every entry is reachable only through `devDependencies`.
 
 Do not silence advisories with `npm audit fix --force`, npm `overrides`, or a
 Nuxt or `@vue/test-utils` downgrade. Re-run both audits after every dependency
@@ -111,7 +109,7 @@ toolchain ships a compatible fix. The production audit (0 vulnerabilities at
 this revision) is re-checked by `PR Check` and `Main Build` on every change.
 
 `PR Check` and `Main Build` run repository-local copies of the shared
-`common-utils` npm workflows because the shared versions still gate on a full
-`npm audit`. Restore the shared workflow calls once
-`devopsplaybook-io/common-utils` adopts the production-only gate (its
-`reusable-npm-audit.yml` already implements it for other workflow families).
+`common-utils` npm workflows to keep the extra `typecheck` gate and
+`theme-contrast` job; the shared workflows already implement the production-only
+audit gate. Folding those two gates into `common-utils` and switching back to the
+shared `uses:` calls is a separate change.

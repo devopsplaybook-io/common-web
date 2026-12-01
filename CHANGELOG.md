@@ -5,6 +5,18 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-01
+
+### Changed
+
+- `CONTRIBUTING.md`: refreshed the accepted-advisories table from the current
+  `npm audit` (0 low / 13 moderate, dev-toolchain only; the `deepmerge` entry is
+  gone and `glob` now reports a non-breaking fix) and corrected the CI
+  gate-provenance note.
+- `README.md`: clarified that `AuthService` guards its own `localStorage` access
+  (including the property read) while `PreferencesService` and
+  `RefreshIntervalService` use the `BrowserStorage` helper.
+
 ## [0.18.0] - 2026-12-01
 
 ### Fixed
