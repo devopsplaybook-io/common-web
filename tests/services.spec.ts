@@ -294,13 +294,17 @@ describe("Config URL normalisation", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("does not warn in production", () => {
+  it("warns once about an insecure HTTP URL in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     Config.set({ SERVER_URL: "http://api.example.com" });
+    Config.set({ SERVER_URL: "http://api.example.com" });
+    expect(warn).toHaveBeenCalledTimes(1);
 
-    expect(warn).not.toHaveBeenCalled();
+    Config.set({ SERVER_URL: "http://localhost:8080" });
+    Config.set({ SERVER_URL: "https://api.example.com" });
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -548,6 +552,29 @@ describe("SSR-safe storage access", () => {
     expect(() =>
       RefreshIntervalService.set("99999999999999999999"),
     ).toThrow(TypeError);
+  });
+
+  it("AuthService tolerates throwing storage methods", async () => {
+    vi.stubGlobal("localStorage", throwingStorage());
+
+    await expect(AuthService.getToken()).resolves.toBeNull();
+    await expect(AuthService.isAuthenticated()).resolves.toBe(false);
+    await expect(AuthService.saveToken("token")).resolves.toBeUndefined();
+    await expect(AuthService.removeToken()).resolves.toBeUndefined();
+    await expect(AuthService.removeToken("token")).resolves.toBeUndefined();
+  });
+
+  it("AuthService tolerates blocked storage access", async () => {
+    const restore = blockStorageAccess();
+    try {
+      await expect(AuthService.getToken()).resolves.toBeNull();
+      await expect(AuthService.isAuthenticated()).resolves.toBe(false);
+      await expect(AuthService.saveToken("token")).resolves.toBeUndefined();
+      await expect(AuthService.removeToken()).resolves.toBeUndefined();
+      await expect(AuthService.removeToken("token")).resolves.toBeUndefined();
+    } finally {
+      restore();
+    }
   });
 });
 

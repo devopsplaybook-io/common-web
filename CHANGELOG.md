@@ -5,6 +5,27 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-01
+
+### Fixed
+
+- `AuthService` guards every `localStorage` access, including reading the
+  `localStorage` property itself. With blocked storage (sandboxed iframe,
+  privacy mode) `getToken()`, `isAuthenticated()`, `saveToken()` and
+  `removeToken()` now resolve to their documented fallback (`null` / no-op)
+  instead of rejecting with a `SecurityError`.
+- `handleError()` redacts bearer tokens and JWT-shaped secrets in the emitted
+  `ALERT_MESSAGE` text, matching the sanitized console summary.
+
+### Changed
+
+- `Config.set()` warns once in a production build (in addition to the existing
+  per-`set` warning in development) when `SERVER_URL` uses insecure `http:` on
+  a non-loopback host, so the misconfiguration is visible outside development.
+- The Axios auth interceptor memoizes the decoded JWT claims per token, so
+  repeated requests with the same token no longer re-decode it; the cache is
+  recomputed when the stored token changes.
+
 ## [0.16.3] - 2026-11-27
 
 ### Fixed

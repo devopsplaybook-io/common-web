@@ -478,6 +478,30 @@ describe("composables and event utilities", () => {
     log.mockRestore();
   });
 
+  it("redacts secrets in the emitted alert text", () => {
+    const token = validToken();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const alerts: string[] = [];
+    const onAlert = (message: { text: string }) => alerts.push(message.text);
+    EventBus.on(EventTypes.ALERT_MESSAGE, onAlert);
+
+    try {
+      handleError({
+        response: { data: { error: `refresh failed for Bearer ${token}` } },
+      });
+      handleError(new Error(`token ${token} leaked`));
+
+      expect(alerts).toHaveLength(2);
+      for (const text of alerts) {
+        expect(text).not.toContain(token);
+        expect(text).toContain("[redacted]");
+      }
+    } finally {
+      EventBus.off(EventTypes.ALERT_MESSAGE, onAlert);
+      log.mockRestore();
+    }
+  });
+
   it("logs a sanitized error summary without the bearer token", () => {
     const token = validToken();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

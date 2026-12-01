@@ -156,6 +156,31 @@ describe("axios auth interceptors", () => {
     expect(seen?.headers.get("Authorization")).toBe(`Bearer ${token}`);
   });
 
+  it("decodes the stored token once and recomputes on token change", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = `header.${btoa(
+      JSON.stringify({ exp: now + 3600, iat: now, jti: "cache-test" }),
+    )}.signature`;
+    const otherToken = `header.${btoa(
+      JSON.stringify({ exp: now + 3600, iat: now, jti: "cache-test-2" }),
+    )}.signature`;
+    const decodeSpy = vi.spyOn(
+      AuthService as unknown as { decodeToken: (token: string) => unknown },
+      "decodeToken",
+    );
+    const instance = recordingInstance(() => {});
+
+    await AuthService.saveToken(token);
+    await instance.get("/api/first");
+    await instance.get("/api/second");
+    expect(decodeSpy).toHaveBeenCalledTimes(1);
+
+    await AuthService.saveToken(otherToken);
+    decodeSpy.mockClear();
+    await instance.get("/api/third");
+    expect(decodeSpy).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     "https://third-party.example.com/collect",
     "//third-party.example.com/collect",

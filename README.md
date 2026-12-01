@@ -49,7 +49,8 @@ most five messages, dropping the oldest first. Alert styles use the prefixed
 `.alert-message*` classes, so consumer stylesheets are not affected by the
 layer's global styles. `handleError(error, { debug = false } = {})` logs a
 sanitized summary (message, status, method, path without query string, and
-headers with credentials redacted) and emits a corresponding error alert.
+headers with credentials redacted) and emits a corresponding error alert whose
+text has bearer tokens and JWT-shaped secrets redacted too.
 `debug: true` logs the raw error object, which may contain credentials, and is
 intended for development only.
 
@@ -716,8 +717,9 @@ Config.reset(); // back to "/api"
 
 `Config.set()` trims whitespace and removes trailing slashes, so
 `"https://api.example.com///"` and `"/api/"` become `"https://api.example.com"`
-and `"/api"`. In development it warns when the URL uses `http:` and is not a
-loopback host (`localhost`, `127.0.0.1`, `[::1]`). A non-same-origin
+and `"/api"`. It warns when the URL uses `http:` and is not a loopback host
+(`localhost`, `127.0.0.1`, `[::1]`) — on every `set` in development, and once
+in a production build. A non-same-origin
 `SERVER_URL` must use HTTPS and allow the application origin through CORS;
 cross-origin requests receive the bearer token only when that origin is the
 configured `SERVER_URL` origin or listed in `allowedOrigins`.
