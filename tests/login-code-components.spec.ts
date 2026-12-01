@@ -174,6 +174,20 @@ describe("LoginCodeInput", () => {
     );
   });
 
+  it("falls back to the native paste when clipboardData is missing", async () => {
+    const wrapper = mountComponent(LoginCodeInput, { modelValue: "" });
+    const input = wrapper.get("input").element as HTMLInputElement;
+
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+
+    await wrapper.get("input").setValue("bc df-ghjk");
+    expect(wrapper.emitted("update:modelValue")).toEqual([["BCDFGHJK"]]);
+  });
+
   it("submits only a complete code on Enter", async () => {
     const partial = mountComponent(LoginCodeInput, { modelValue: "BCDF" });
     await partial.get("input").trigger("keydown", { key: "Enter" });

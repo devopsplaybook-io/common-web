@@ -36,9 +36,12 @@ required. The `playground/` directory demonstrates a consuming app.
 
 `AlertMessages` listens for `EventTypes.ALERT_MESSAGE` events. Its payload is
 `{ text, type?, durationMs? }` with `type` limited to `info`, `success`,
-`warning` or `error`. The default display duration is five seconds;
-`durationMs: 0` keeps the message until the user activates its **Dismiss**
-button. Negative durations are clamped to `0`, so they stay until dismissed;
+`warning` or `error`. Messages of type `info`, `success` and `warning` display
+for five seconds by default, while `error` messages stay until the user
+activates their **Dismiss** button; an explicit `durationMs` overrides the
+default for every severity. `durationMs: 0` keeps the message until the user
+activates its **Dismiss** button. Negative durations are clamped to `0`, so they
+stay until dismissed;
 non-finite values (`NaN`, `Infinity`) use the five-second default. Errors render
 in an assertive `role="alert"` region and the other severities in a polite
 `role="status"` region. The two regions are siblings and are always mounted, so
@@ -130,7 +133,10 @@ connectivity right after hydration. The default copy is the neutral
   `reload` and `dismiss` actions. It checks on mount, on tab-visible, on
   `online` and on `focus`, and every `intervalMs` (default 5 minutes) while the
   tab is visible; `reload()` awaits `beforeReload()` first (throwing from it
-  vetoes the reload) and reloads exactly once. See "App update notice" below.
+  vetoes the reload, which can then be retried later) and reloads exactly once.
+  Mount it once per application (for example in the root layout): every call
+  creates its own `AppUpdateService` with its own interval and
+  `visibilitychange`/`online`/`focus` listeners. See "App update notice" below.
 - The update toolkit is also available as framework-agnostic services through
   package deep imports: `BuildVersionProbe` (manifest probe with an
   `/index.html` fallback), `AppUpdateService` (the scheduler behind the
@@ -229,7 +235,9 @@ toolkit assumes none.
   `@devopsplaybook.io/common-web/services/BuildVersionProbe` resolves the latest
   build id. Pass `manifestUrl`/`fallbackShellUrl` when an app customizes
   `baseURL` or `buildAssetsDir`.
-- `useAppUpdate()` schedules the checks and exposes the prompt state;
+- `useAppUpdate()` schedules the checks and exposes the prompt state; mount it
+  once per application (for example in `app.vue` or the root layout), because
+  each call owns its own service, interval and event listeners.
   `AppUpdateNotice` renders it and is driven only by props and events. The
   notice follows the host light/dark theme through the shared `--color-*`
   tokens, with `light-dark()` fallbacks when the host defines none (a
@@ -352,7 +360,10 @@ is safe during SSR (it touches browser APIs only in `onMounted`). It exposes:
 - `start()`, `cancel()` and `retry()`.
 
 `start()` loads the capabilities and, when available, creates one request and
-polls every `pollIntervalMs` (2 seconds by default). While the page is hidden
+polls every `pollIntervalMs` (2 seconds by default). When the displayed code
+reaches its `codeExpiresAt`, the next poll is fired exactly at that deadline
+with `refreshCode: true`, so the server rotates the code promptly instead of
+showing "New code in 0s" until the next periodic poll. While the page is hidden
 polling pauses and in-flight requests are aborted; it resumes immediately on
 `visibilitychange` or `focus`. Poll failures back off exponentially (up to 30
 seconds) and stop after 5 consecutive failures. A rotation that returns a new
@@ -366,8 +377,10 @@ pending continuations.
 
 `<LoginCodeInput v-model="code" label="Login code" :error="error" :length="8" />`
 renders a visible label, normalises input to the documented alphabet (uppercase,
-spaces and hyphens stripped), prevents paste from doubling characters and emits
-`submit` on Enter when complete. Its accessible name spells the characters
+spaces and hyphens stripped), prevents paste from doubling characters when the
+clipboard payload is available (and otherwise lets the browser paste natively
+before normalising on input) and emits `submit` on Enter when complete. Its
+accessible name spells the characters
 (`Login code: B C D F G H J K`), and an `error` renders a `role="alert"` message
 linked by `aria-describedby`.
 

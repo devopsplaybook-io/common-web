@@ -5,6 +5,32 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-01
+
+### Fixed
+
+- `useAppUpdate().reload()` no longer latches after a `beforeReload` veto. The
+  cached promise is cleared once a veto settles, so a later `reload()` (for
+  example after the pending work is flushed) runs the reload instead of
+  returning the resolved veto promise. A successful reload stays cached and
+  still runs exactly once.
+- `useLoginCode()` polls exactly at the displayed code's `codeExpiresAt` with
+  `refreshCode: true`, so the server rotates the code promptly instead of
+  showing "New code in 0s" until the next periodic poll. A deadline that is
+  already past falls back to the regular poll interval.
+- `<LoginCodeInput>` no longer prevents a paste when `clipboardData` is missing
+  (some embedded and mobile browsers). It keeps the native paste and normalises
+  the inserted text on `input` instead of silently doing nothing.
+- `<AlertMessages>` keeps `error` messages until dismissed by default, while
+  `info`, `success` and `warning` stay at the five-second default. An explicit
+  `durationMs` still overrides the default for every severity.
+
+### Changed
+
+- Documented the single-mount expectation of `useAppUpdate()` (JSDoc, README and
+  the PWA playbook): each call owns its own `AppUpdateService`, interval and
+  `visibilitychange`/`online`/`focus` listeners.
+
 ## [0.17.0] - 2026-12-01
 
 ### Fixed

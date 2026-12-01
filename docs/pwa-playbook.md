@@ -161,7 +161,9 @@ service worker.
 ### (a) Custom service worker or no service worker
 
 Use the shared probe for detection, `useAppUpdate` for scheduling and
-`AppUpdateNotice` for the prompt. Reloading is a plain reload.
+`AppUpdateNotice` for the prompt. Reloading is a plain reload. Mount
+`useAppUpdate()` once (for example in `app.vue`): each call owns its own
+interval and `visibilitychange`/`online`/`focus` listeners.
 
 ```vue
 <!-- app.vue -->

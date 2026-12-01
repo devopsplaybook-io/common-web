@@ -627,6 +627,55 @@ describe("useAppUpdate composable", () => {
     wrapper.unmount();
   });
 
+  it("retries a reload after an async veto when beforeReload later resolves", async () => {
+    const reload = vi.fn();
+    const beforeReload = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("queue not flushed"))
+      .mockResolvedValue(undefined);
+    const { wrapper, api } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: () => Promise.resolve("build-2"),
+      autoStart: false,
+      reload,
+      beforeReload,
+    });
+
+    await api.reload();
+    expect(reload).not.toHaveBeenCalled();
+
+    await api.reload();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // A successful reload keeps the cached promise: later calls are no-ops.
+    await api.reload();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(beforeReload).toHaveBeenCalledTimes(2);
+
+    wrapper.unmount();
+  });
+
+  it("retries a reload after a synchronous veto", async () => {
+    const reload = vi.fn();
+    const { wrapper, api } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: () => Promise.resolve("build-2"),
+      autoStart: false,
+      reload,
+      beforeReload: () => {
+        throw new Error("queue not flushed");
+      },
+    });
+
+    await api.reload();
+    expect(reload).not.toHaveBeenCalled();
+
+    await api.reload();
+    expect(reload).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
   it("uses window.location.reload by default", async () => {
     const reload = vi.fn();
     const { wrapper, api } = mountProbe({
