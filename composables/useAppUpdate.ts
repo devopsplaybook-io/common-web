@@ -27,6 +27,13 @@ export interface UseAppUpdate {
 /**
  * Vue wrapper around {@link AppUpdateService}. Browser APIs are touched only
  * after mount, so the composable is safe to call during SSR.
+ *
+ * Mount it once per application (for example in the root layout). Every call
+ * creates its own {@link AppUpdateService} with its own interval and its own
+ * `visibilitychange` / `online` / `focus` listeners, so mounting the composable
+ * in several components would multiply the timers and listeners. A module-level
+ * singleton is intentionally not shared because each caller supplies its own
+ * probes and callbacks.
  */
 export function useAppUpdate(options: UseAppUpdateOptions): UseAppUpdate {
   const updateAvailable = ref(false);
@@ -87,15 +94,29 @@ export function useAppUpdate(options: UseAppUpdateOptions): UseAppUpdate {
         if (typeof window !== "undefined") window.location.reload();
       });
 
-    reloadPromise = (async () => {
+    let vetoed = false;
+    const promise = (async () => {
       try {
         await options.beforeReload?.();
       } catch {
+        vetoed = true;
         return;
       }
       reloadImpl();
     })();
-    return reloadPromise;
+    reloadPromise = promise;
+    // A veto must not latch: clear the cache once it settles so the action can
+    // be retried after the pending work is flushed. Clearing after the
+    // assignment also covers a `beforeReload` that throws synchronously.
+    void promise.then(
+      () => {
+        if (vetoed && reloadPromise === promise) reloadPromise = null;
+      },
+      () => {
+        if (reloadPromise === promise) reloadPromise = null;
+      },
+    );
+    return promise;
   }
 
   function onVisibilityChange(): void {

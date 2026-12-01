@@ -67,8 +67,13 @@ const regions = computed<AlertRegion[]>(() => [
   },
 ]);
 
-function normalizeDuration(durationMs: number | undefined): number {
-  if (durationMs === undefined) return DEFAULT_DURATION_MS;
+function normalizeDuration(
+  durationMs: number | undefined,
+  type: AlertMessage["type"],
+): number {
+  if (durationMs === undefined) {
+    return type === "error" ? 0 : DEFAULT_DURATION_MS;
+  }
   if (!Number.isFinite(durationMs)) return DEFAULT_DURATION_MS;
   return Math.max(0, Math.floor(durationMs));
 }
@@ -96,7 +101,7 @@ function handleAlert(message: AlertMessage): void {
     if (oldest) dismiss(oldest.id);
   }
 
-  const duration = normalizeDuration(message.durationMs);
+  const duration = normalizeDuration(message.durationMs, message.type);
   if (duration === 0) return;
   const timer = setTimeout(() => {
     timers.delete(entry.id);

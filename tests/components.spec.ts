@@ -186,6 +186,35 @@ describe("components from the packed layer", () => {
     expect(wrapper.text()).not.toContain("temporary alert");
   });
 
+  it("keeps error alerts until dismissed by default", async () => {
+    vi.useFakeTimers();
+    const wrapper = mount(AlertMessages);
+    wrappers.push(wrapper);
+    emitAlert({ type: "error", text: "persistent error" });
+    await nextTick();
+
+    vi.advanceTimersByTime(60_000);
+    await nextTick();
+    expect(wrapper.text()).toContain("persistent error");
+    expect(vi.getTimerCount()).toBe(0);
+
+    await wrapper.get(".alert-message-dismiss").trigger("click");
+    expect(wrapper.text()).not.toContain("persistent error");
+  });
+
+  it("honours an explicit duration for errors", async () => {
+    vi.useFakeTimers();
+    const wrapper = mount(AlertMessages);
+    wrappers.push(wrapper);
+    emitAlert({ type: "error", text: "timed error", durationMs: 1_000 });
+    await nextTick();
+    expect(wrapper.text()).toContain("timed error");
+
+    vi.advanceTimersByTime(1_000);
+    await nextTick();
+    expect(wrapper.text()).not.toContain("timed error");
+  });
+
   it("deduplicates identical alerts", async () => {
     vi.useFakeTimers();
     const wrapper = mount(AlertMessages);

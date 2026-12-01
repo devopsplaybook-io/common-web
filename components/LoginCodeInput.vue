@@ -17,7 +17,7 @@
       :aria-invalid="error ? 'true' : undefined"
       :aria-describedby="error ? errorId : undefined"
       @input="onInput"
-      @paste.prevent="onPaste"
+      @paste="onPaste"
       @keydown.enter.prevent="onEnter"
     />
     <p v-if="error" :id="errorId" class="login-code-input-error" role="alert">
@@ -79,8 +79,12 @@ function onInput(event: Event): void {
 }
 
 function onPaste(event: ClipboardEvent): void {
+  // Embedded/mobile browsers can fire paste without clipboardData; keep the
+  // native paste and let onInput normalise the inserted text.
+  if (!event.clipboardData) return;
+  event.preventDefault();
   const target = event.target as HTMLInputElement;
-  const text = event.clipboardData?.getData("text") ?? "";
+  const text = event.clipboardData.getData("text");
   const normalized = normalize(`${target.value}${text}`);
   target.value = normalized;
   emit("update:modelValue", normalized);

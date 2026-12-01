@@ -194,15 +194,33 @@ export function useLoginCode(
     return promise;
   }
 
-  function schedulePoll(delay: number): void {
+  function schedulePoll(delay: number, refreshCode = false): void {
     clearPollTimer();
     pollTimer = setTimeout(() => {
       pollTimer = null;
-      void poll();
+      void poll(refreshCode);
     }, delay);
   }
 
-  async function poll(): Promise<void> {
+  function scheduleNextPoll(): void {
+    const interval = pollInterval();
+    const deadline = codeDeadline.value;
+    if (deadline !== null) {
+      // Use the real clock, not the 1 s reactive tick, so the deadline poll is
+      // scheduled precisely even between ticker updates.
+      const remaining = deadline - (Date.now() + clockOffset.value);
+      // Fire at the rotation deadline so the server rotates promptly instead of
+      // showing "New code in 0s" until the next periodic poll. A past deadline
+      // falls through to the normal interval to avoid an immediate poll loop.
+      if (remaining > 0 && remaining <= interval) {
+        schedulePoll(remaining, true);
+        return;
+      }
+    }
+    schedulePoll(interval);
+  }
+
+  async function poll(refreshCode = false): Promise<void> {
     if (status.value !== "waiting" || polling) return;
     if (typeof window === "undefined") return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -216,9 +234,12 @@ export function useLoginCode(
     polling = true;
 
     try {
-      const result = await service.poll(requestToken ?? "", {
-        signal: controller.signal,
-      });
+      const result = await service.poll(
+        requestToken ?? "",
+        refreshCode
+          ? { signal: controller.signal, refreshCode: true }
+          : { signal: controller.signal },
+      );
       if (flow !== generation || attempt !== pollAttempt) return;
       applyPollResult(result);
     } catch (caught) {
@@ -240,7 +261,7 @@ export function useLoginCode(
           code.value = result.code;
         }
         applyDeadlines(result.codeExpiresAt, result.expiresAt);
-        schedulePoll(pollInterval());
+        scheduleNextPoll();
         return;
       case "approved":
         session.value = { token: result.token, user: result.user };
@@ -360,7 +381,7 @@ export function useLoginCode(
       adoptServerTime(request.serverTime);
       status.value = "waiting";
       startTicker();
-      schedulePoll(pollInterval());
+      scheduleNextPoll();
     } catch (caught) {
       if (flow !== generation) return;
       const failure =

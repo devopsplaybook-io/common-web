@@ -427,6 +427,74 @@ describe("useLoginCode polling", () => {
     expect(api.secondsUntilRefresh.value).toBe(40);
   });
 
+  it("polls with refreshCode at the code deadline", async () => {
+    const poll = vi.fn().mockImplementation(
+      async (
+        _token: string,
+        options?: { refreshCode?: boolean },
+      ) =>
+        options?.refreshCode
+          ? pending({
+              code: "ZXCVBNMQ",
+              codeExpiresAt: "2026-11-25T12:01:00.000Z",
+              serverTime: new Date(Date.now()).toISOString(),
+            })
+          : pending({
+              codeExpiresAt: "2026-11-25T12:00:30.000Z",
+              serverTime: new Date(Date.now()).toISOString(),
+            }),
+    );
+    const service = makeService({ poll });
+    const { api } = mountUse(service);
+    await settle();
+    await api.start();
+    await settle();
+    expect(api.formattedCode.value).toBe("BCDF-GHJK");
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    await settle();
+    expect(poll.mock.calls.length).toBeGreaterThan(0);
+    expect(
+      poll.mock.calls.some(([, options]) => options?.refreshCode === true),
+    ).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await settle();
+    expect(poll).toHaveBeenLastCalledWith("request-token", {
+      signal: expect.any(AbortSignal),
+      refreshCode: true,
+    });
+    expect(api.code.value).toBe("ZXCVBNMQ");
+    expect(api.formattedCode.value).toBe("ZXCV-BNMQ");
+  });
+
+  it("falls back to the regular interval when the deadline is already past", async () => {
+    const poll = vi.fn().mockImplementation(async () =>
+      pending({
+        codeExpiresAt: "2026-11-25T11:59:00.000Z",
+        serverTime: new Date(Date.now()).toISOString(),
+      }),
+    );
+    const service = makeService({
+      create: vi.fn().mockResolvedValue(
+        created({ codeExpiresAt: "2026-11-25T11:59:00.000Z" }),
+      ),
+      poll,
+    });
+    const { api } = mountUse(service);
+    await settle();
+    await api.start();
+    await settle();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+
+    expect(poll).toHaveBeenCalledTimes(5);
+    expect(
+      poll.mock.calls.some(([, options]) => options?.refreshCode === true),
+    ).toBe(false);
+  });
+
   it("stops polling and calls onSession once approved", async () => {
     const onSession = vi.fn(async () => {});
     const service = makeService({
