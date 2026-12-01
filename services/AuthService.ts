@@ -58,6 +58,11 @@ export class AuthService {
 
   private static sessionRenewalStop: (() => void) | null = null;
 
+  private static decodedToken: {
+    token: string;
+    claims: AuthTokenClaims | null;
+  } | null = null;
+
   /**
    * Start the standard client session renewal loop.
    *
@@ -120,10 +125,14 @@ export class AuthService {
   static async saveToken(token: string): Promise<void> {
     const storage = AuthService.storage();
     if (!storage) return;
-    const previous = storage.getItem(AUTH_TOKEN_KEY);
-    storage.setItem(AUTH_TOKEN_KEY, token);
-    for (const key of LEGACY_TOKEN_KEYS) storage.removeItem(key);
-    if (previous !== token) AuthService.emitAuthUpdated();
+    try {
+      const previous = storage.getItem(AUTH_TOKEN_KEY);
+      storage.setItem(AUTH_TOKEN_KEY, token);
+      for (const key of LEGACY_TOKEN_KEYS) storage.removeItem(key);
+      if (previous !== token) AuthService.emitAuthUpdated();
+    } catch {
+      // Storage unavailable (blocked or throwing): treat the write as a no-op.
+    }
   }
 
   /**
@@ -137,12 +146,16 @@ export class AuthService {
   static async removeToken(token?: string): Promise<void> {
     const storage = AuthService.storage();
     if (!storage) return;
-    if (token !== undefined && AuthService.readToken() !== token) return;
-    const keys = [AUTH_TOKEN_KEY, ...LEGACY_TOKEN_KEYS];
-    const present = keys.filter((key) => storage.getItem(key) !== null);
-    if (present.length === 0) return;
-    for (const key of keys) storage.removeItem(key);
-    AuthService.emitAuthUpdated();
+    try {
+      if (token !== undefined && AuthService.readToken() !== token) return;
+      const keys = [AUTH_TOKEN_KEY, ...LEGACY_TOKEN_KEYS];
+      const present = keys.filter((key) => storage.getItem(key) !== null);
+      if (present.length === 0) return;
+      for (const key of keys) storage.removeItem(key);
+      AuthService.emitAuthUpdated();
+    } catch {
+      // Storage unavailable (blocked or throwing): nothing to clear.
+    }
   }
 
   static async getToken(): Promise<string | null> {
@@ -185,30 +198,40 @@ export class AuthService {
   }
 
   private static storage(): Storage | null {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      // Reading the localStorage property itself throws SecurityError when
+      // storage is blocked (sandboxed iframe, privacy mode).
+      return null;
+    }
   }
 
   private static readToken(): string | null {
     const storage = AuthService.storage();
     if (!storage) return null;
 
-    let token = storage.getItem(AUTH_TOKEN_KEY);
+    try {
+      let token = storage.getItem(AUTH_TOKEN_KEY);
 
-    if (!token) {
-      for (const legacyKey of LEGACY_TOKEN_KEYS) {
-        token = storage.getItem(legacyKey);
-        if (token) {
-          storage.setItem(AUTH_TOKEN_KEY, token);
-          storage.removeItem(legacyKey);
-          break;
+      if (!token) {
+        for (const legacyKey of LEGACY_TOKEN_KEYS) {
+          token = storage.getItem(legacyKey);
+          if (token) {
+            storage.setItem(AUTH_TOKEN_KEY, token);
+            storage.removeItem(legacyKey);
+            break;
+          }
         }
       }
-    }
 
-    return token;
+      return token;
+    } catch {
+      return null;
+    }
   }
 
-  private static tryDecode(token: string): AuthTokenClaims | null {
+  private static decodeToken(token: string): AuthTokenClaims | null {
     try {
       const decoded = jwtDecode<unknown>(token);
       if (
@@ -238,6 +261,14 @@ export class AuthService {
     } catch {
       return null;
     }
+  }
+
+  private static tryDecode(token: string): AuthTokenClaims | null {
+    const cached = AuthService.decodedToken;
+    if (cached && cached.token === token) return cached.claims;
+    const claims = AuthService.decodeToken(token);
+    AuthService.decodedToken = { token, claims };
+    return claims;
   }
 
   private static async clearSession(token?: string): Promise<void> {

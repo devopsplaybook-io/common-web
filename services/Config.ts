@@ -5,6 +5,8 @@ export interface AppConfig {
 const DEFAULT_CONFIG: AppConfig = { SERVER_URL: "/api" };
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+let insecureUrlWarned = false;
+
 function normalizeServerUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
@@ -12,13 +14,16 @@ function normalizeServerUrl(value: string): string {
 function warnAboutInsecureUrl(serverUrl: string): void {
   const inDevelopment =
     typeof process !== "undefined" && process.env.NODE_ENV !== "production";
-  if (!inDevelopment) return;
 
   try {
     const url = new URL(serverUrl);
-    if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname)) {
+    if (url.protocol !== "http:" || LOOPBACK_HOSTS.has(url.hostname)) return;
+    if (inDevelopment) {
+      console.warn(`[common-web] SERVER_URL uses insecure HTTP: ${url.origin}`);
+    } else if (!insecureUrlWarned) {
+      insecureUrlWarned = true;
       console.warn(
-        `[common-web] SERVER_URL uses insecure HTTP: ${url.origin}`,
+        `[common-web] SERVER_URL uses insecure HTTP in production: ${url.origin}; the bearer token will be sent in cleartext`,
       );
     }
   } catch {
@@ -44,5 +49,6 @@ export default class Config {
 
   static reset(): void {
     Config.overrides = {};
+    insecureUrlWarned = false;
   }
 }

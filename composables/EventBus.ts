@@ -154,5 +154,8 @@ export function handleError(
     }
   }
 
-  EventBus.emit(EventTypes.ALERT_MESSAGE, { type: "error", text });
+  EventBus.emit(EventTypes.ALERT_MESSAGE, {
+    type: "error",
+    text: redactText(text),
+  });
 }
