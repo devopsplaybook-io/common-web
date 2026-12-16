@@ -31,6 +31,7 @@ function applyTheme(): void {
 }
 
 function setTheme(theme: ThemePreference): void {
+  if (typeof window === "undefined") return;
   preference.value = theme;
   if (theme === "system") BrowserStorage.remove(THEME_KEY);
   else BrowserStorage.set(THEME_KEY, theme);
@@ -38,6 +39,7 @@ function setTheme(theme: ThemePreference): void {
 }
 
 function toggleTheme(): void {
+  if (typeof window === "undefined") return;
   setTheme(isDark.value ? "light" : "dark");
 }
 

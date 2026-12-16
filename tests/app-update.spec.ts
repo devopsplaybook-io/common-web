@@ -19,6 +19,7 @@ import {
   acceptServiceWorkerUpdate,
 } from "@devopsplaybook.io/common-web/services/ServiceWorkerUpdate";
 import {
+  APP_UPDATE_EVENT_MIN_INTERVAL_MS,
   useAppUpdate,
   type UseAppUpdate,
   type UseAppUpdateOptions,
@@ -448,6 +449,148 @@ describe("AppUpdateService", () => {
     expect(() => service.dismiss()).not.toThrow();
     expect(service.updateAvailable).toBe(false);
   });
+
+  it("ignores a probe that resolves after stop", async () => {
+    vi.useFakeTimers();
+    const pending = deferred<string | null>();
+    const fetchLatest = vi.fn().mockReturnValue(pending.promise);
+    const onUpdateAvailable = vi.fn();
+    const service = new AppUpdateService({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+      onUpdateAvailable,
+      intervalMs: 1000,
+    });
+
+    const stop = service.start();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    stop();
+
+    pending.resolve("build-2");
+    await settle();
+
+    expect(onUpdateAvailable).not.toHaveBeenCalled();
+    expect(service.updateAvailable).toBe(false);
+    expect(service.latestBuildId).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates an in-flight check when stop() is called without start()", async () => {
+    const pending = deferred<string | null>();
+    const fetchLatest = vi.fn().mockReturnValue(pending.promise);
+    const onUpdateAvailable = vi.fn();
+    const service = new AppUpdateService({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+      onUpdateAvailable,
+    });
+
+    const check = service.checkNow();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    service.stop();
+
+    pending.resolve("build-2");
+    await check;
+    await settle();
+
+    expect(onUpdateAvailable).not.toHaveBeenCalled();
+    expect(service.updateAvailable).toBe(false);
+    expect(service.latestBuildId).toBeNull();
+  });
+
+  it("keeps a stale probe from clearing a restarted run", async () => {
+    vi.useFakeTimers();
+    const stale = deferred<string | null>();
+    const current = deferred<string | null>();
+    const fetchLatest = vi
+      .fn()
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(current.promise);
+    const onUpdateAvailable = vi.fn();
+    const service = new AppUpdateService({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+      onUpdateAvailable,
+    });
+
+    const stop = service.start();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    stop();
+    service.start();
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    stale.resolve("build-stale");
+    await settle();
+    expect(service.updateAvailable).toBe(false);
+    expect(onUpdateAvailable).not.toHaveBeenCalled();
+
+    const shared = service.checkNow();
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    current.resolve("build-2");
+    await shared;
+    await settle();
+    expect(service.updateAvailable).toBe(true);
+    expect(service.latestBuildId).toBe("build-2");
+    expect(onUpdateAvailable).toHaveBeenCalledTimes(1);
+    expect(onUpdateAvailable).toHaveBeenCalledWith("build-2");
+    service.stop();
+  });
+
+  it("throttles probes with minIntervalMs after a completed check", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T10:00:00Z"));
+    const fetchLatest = vi.fn().mockResolvedValue("build-2");
+    const service = new AppUpdateService({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+    });
+
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    await service.checkNow();
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    await service.checkNow({ minIntervalMs: 0 });
+    await service.checkNow({ minIntervalMs: Number.NaN });
+    expect(fetchLatest).toHaveBeenCalledTimes(4);
+
+    vi.setSystemTime(Date.now() + 5000);
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(5);
+  });
+
+  it("does not throttle after a failed probe and resets the throttle on stop", async () => {
+    vi.useFakeTimers();
+    const fetchLatest = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValue("build-2");
+    const service = new AppUpdateService({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+    });
+
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    service.stop();
+    await service.checkNow({ minIntervalMs: 5000 });
+    expect(fetchLatest).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("useAppUpdate composable", () => {
@@ -498,7 +641,8 @@ describe("useAppUpdate composable", () => {
     wrapper.unmount();
   });
 
-  it("checks on visible, online and focus, not while hidden", async () => {
+  it("coalesces visible, online and focus checks and skips hidden tabs", async () => {
+    vi.useFakeTimers();
     const fetchLatest = vi.fn().mockResolvedValue("build-2");
     const { wrapper } = mountProbe({
       currentBuildId: "build-1",
@@ -517,6 +661,38 @@ describe("useAppUpdate composable", () => {
 
     visibility.mockReturnValue("visible");
     document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(APP_UPDATE_EVENT_MIN_INTERVAL_MS);
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    wrapper.unmount();
+  });
+
+  it("retries an event check right after a failed probe", async () => {
+    vi.useFakeTimers();
+    const fetchLatest = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValue("build-2");
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { wrapper } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+      autoStart: false,
+    });
+    await settle();
+
+    document.dispatchEvent(new Event("visibilitychange"));
     await settle();
     expect(fetchLatest).toHaveBeenCalledTimes(1);
 
@@ -524,10 +700,64 @@ describe("useAppUpdate composable", () => {
     await settle();
     expect(fetchLatest).toHaveBeenCalledTimes(2);
 
-    window.dispatchEvent(new Event("focus"));
-    await settle();
-    expect(fetchLatest).toHaveBeenCalledTimes(3);
+    wrapper.unmount();
+  });
 
+  it("ignores a late probe result after stop", async () => {
+    const pending = deferred<string | null>();
+    const fetchLatest = vi.fn().mockReturnValue(pending.promise);
+    const { wrapper, api } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+    });
+
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    api.stop();
+    pending.resolve("build-2");
+    await settle();
+
+    expect(api.updateAvailable.value).toBe(false);
+    expect(api.latestBuildId.value).toBeNull();
+    wrapper.unmount();
+  });
+
+  it("ignores a late probe result after unmount", async () => {
+    const pending = deferred<string | null>();
+    const fetchLatest = vi.fn().mockReturnValue(pending.promise);
+    const { wrapper, api } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+    });
+
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+    pending.resolve("build-2");
+    await settle();
+
+    expect(api.updateAvailable.value).toBe(false);
+    expect(api.latestBuildId.value).toBeNull();
+  });
+
+  it("invalidates an explicit checkNow when stop is called", async () => {
+    const pending = deferred<string | null>();
+    const fetchLatest = vi.fn().mockReturnValue(pending.promise);
+    const { wrapper, api } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+      autoStart: false,
+    });
+    await settle();
+    expect(fetchLatest).not.toHaveBeenCalled();
+
+    const check = api.checkNow();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    api.stop();
+    pending.resolve("build-2");
+    await check;
+    await settle();
+
+    expect(api.updateAvailable.value).toBe(false);
+    expect(api.latestBuildId.value).toBeNull();
     wrapper.unmount();
   });
 
