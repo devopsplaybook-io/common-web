@@ -29,8 +29,7 @@ type TokenContextConfig = InternalAxiosRequestConfig & {
 
 function pageOrigin(): string | null {
   if (typeof window === "undefined" || !window.location) return null;
-  const origin = window.location.origin;
-  return origin && origin !== "null" ? origin : null;
+  return absoluteOrigin(window.location.origin);
 }
 
 function absoluteOrigin(value: string): string | null {
@@ -71,14 +70,12 @@ function isAllowedTarget(
   serverOrigin: string | null,
   allowedOrigins: Set<string>,
 ): boolean {
+  if (!uri || uri.trim().length === 0) return false;
+
   let url: URL;
   try {
     url = new URL(uri);
   } catch {
-    if (!uri.startsWith("//")) {
-      // Relative URLs inherit the page origin, so they are always allowed.
-      return true;
-    }
     const origin = pageOrigin();
     if (!origin) return false;
     try {
@@ -89,7 +86,8 @@ function isAllowedTarget(
   }
 
   if (url.origin === "null") return false;
-  if (url.origin === pageOrigin()) return true;
+  const origin = pageOrigin();
+  if (origin !== null && url.origin === origin) return true;
   if (serverOrigin !== null && url.origin === serverOrigin) return true;
   return allowedOrigins.has(url.origin);
 }

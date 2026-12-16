@@ -153,10 +153,11 @@ connectivity right after hydration. The default copy is the neutral
   must be available in the consuming app.
 
 The canonical auth storage key is `auth_token`. During this compatibility
-release, `AUTH_TOKEN` and `AUTH_TOKEN_KEY` are read and migrated to the
-canonical key. Tokens remain in `localStorage`, matching existing applications;
-when storage is blocked the token is simply not persisted and `getToken()`
-returns `null` (see the guard above).
+release, the legacy keys `AUTH_TOKEN` and `AUTH_TOKEN_KEY` (exported as
+`LEGACY_TOKEN_KEYS`) are read and migrated to the canonical key. Tokens remain
+in `localStorage`, matching existing applications; when storage is blocked the
+token is simply not persisted and `getToken()` returns `null` (see the guard
+above).
 When an authenticated token has entered the final 20% of its lifetime,
 `AuthService` renews it through `POST /api/users/session/refresh` in the
 background. `getToken()` and `getAuthHeader()` return the still-valid current
@@ -681,7 +682,8 @@ to the event and refreshes `isAuthenticated`, so a renewal, a logout in another
 tab or an expired token no longer leaves the UI stale. Call the additive
 `refreshAuthentication()` action for a manual refresh; `ensureAuthenticated()`
 still loads the initial state. The store also listens for the browser `storage`
-event, which synchronises token changes across tabs.
+event, which synchronises changes to the canonical key and the legacy keys
+across tabs.
 
 Bearer-token attachment is opt-in: the layer ships only the registration helper
 and does not register a plugin, so existing applications keep their current
@@ -704,8 +706,13 @@ effective target is allowed:
 
 - relative URLs, the page origin, the origin of an absolute `Config.SERVER_URL`
   and any origin listed in `allowedOrigins` receive the token;
+- targets are resolved with the WHATWG URL parser before origin comparison, so
+  backslash, control-character and other ambiguous forms are normalised by the
+  parser and rejected when they resolve to another origin;
 - cross-origin requests to any other origin receive no token, do not trigger a
-  token renewal, and fail closed when an absolute URL cannot be parsed;
+  token renewal, and fail closed when a target cannot be parsed;
+- relative targets receive no token when the page origin is missing, opaque
+  (`"null"`) or invalid;
 - `allowedOrigins` entries are normalised to origins and an invalid entry
   throws `TypeError`;
 - registration is idempotent per Axios instance and returns `false` when
