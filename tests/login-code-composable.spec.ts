@@ -151,7 +151,46 @@ describe("useLoginCode capabilities", () => {
     await settle();
 
     expect(api.status.value).toBe("error");
-    expect(api.error.value).toMatchObject({ code: "LOGIN_CODE_UNAVAILABLE" });
+    expect(api.error.value).toMatchObject({ code: "NETWORK", retryable: true });
+    expect(service.create).not.toHaveBeenCalled();
+  });
+
+  it("preserves transient capability-probe error codes", async () => {
+    for (const probeError of [
+      new LoginCodeError("TIMEOUT", undefined, { retryable: true }),
+      new LoginCodeError("HTTP_ERROR", undefined, { status: 503, retryable: true }),
+    ]) {
+      const service = makeService({
+        capabilities: vi.fn().mockRejectedValue(probeError),
+      });
+      const { api } = mountUse(service);
+      await settle();
+
+      await api.start();
+      await settle();
+
+      expect(api.status.value).toBe("error");
+      expect(api.error.value).toMatchObject({
+        code: probeError.code,
+        retryable: true,
+      });
+      expect(service.create).not.toHaveBeenCalled();
+      wrappers.pop()?.unmount();
+    }
+  });
+
+  it("ignores an aborted capability probe during start", async () => {
+    const service = makeService({
+      capabilities: vi.fn().mockRejectedValue(new LoginCodeError("ABORTED")),
+    });
+    const { api } = mountUse(service);
+    await settle();
+
+    await api.start();
+    await settle();
+
+    expect(api.status.value).toBe("creating");
+    expect(api.error.value).toBeNull();
     expect(service.create).not.toHaveBeenCalled();
   });
 
@@ -159,7 +198,12 @@ describe("useLoginCode capabilities", () => {
     const service = makeService({
       capabilities: vi
         .fn()
-        .mockRejectedValueOnce(new Error("down"))
+        .mockRejectedValueOnce(
+          new LoginCodeError("NETWORK", undefined, { retryable: true }),
+        )
+        .mockRejectedValueOnce(
+          new LoginCodeError("NETWORK", undefined, { retryable: true }),
+        )
         .mockResolvedValue(capabilities()),
     });
     const { api } = mountUse(service);
@@ -168,9 +212,16 @@ describe("useLoginCode capabilities", () => {
 
     await api.start();
     await settle();
+    expect(api.status.value).toBe("error");
+    expect(api.error.value).toMatchObject({ code: "NETWORK", retryable: true });
 
-    expect(service.capabilities).toHaveBeenCalledTimes(2);
+    await api.retry();
+    await settle();
+
+    expect(service.capabilities).toHaveBeenCalledTimes(3);
+    expect(api.error.value).toBeNull();
     expect(api.status.value).toBe("waiting");
+    expect(service.create).toHaveBeenCalledTimes(1);
   });
 
   it("reports an error when the feature is disabled or unavailable", async () => {
@@ -739,6 +790,62 @@ describe("useLoginCode visibility and focus", () => {
     expect(api.status.value).toBe("waiting");
   });
 
+  it("resumes polling while an aborted poll has not settled", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("visible");
+    let releaseFirst!: (value: unknown) => void;
+    let releaseSecond!: (value: unknown) => void;
+    let pollCount = 0;
+    const poll = vi.fn().mockImplementation(() => {
+      pollCount += 1;
+      if (pollCount === 1) {
+        return new Promise((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      if (pollCount === 2) {
+        return new Promise((resolve) => {
+          releaseSecond = resolve;
+        });
+      }
+      return Promise.resolve(pending());
+    });
+    const service = makeService({
+      capabilities: vi.fn().mockResolvedValue(capabilities({ pollIntervalMs: 1000 })),
+      poll,
+    });
+    const { api } = mountUse(service);
+    await settle();
+    await api.start();
+    await settle();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(poll).toHaveBeenCalledTimes(1);
+
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(poll).toHaveBeenCalledTimes(2);
+
+    // The stale poll settles while the new one is still in flight: it must not
+    // clear the active-poll flag or allow a concurrent poll.
+    releaseFirst(pending());
+    await settle();
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(poll).toHaveBeenCalledTimes(2);
+
+    releaseSecond(pending());
+    await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(poll).toHaveBeenCalledTimes(3);
+    expect(api.status.value).toBe("waiting");
+  });
+
   it("ignores visibility and focus events outside the waiting state", async () => {
     const visibility = vi.spyOn(document, "visibilityState", "get");
     const service = makeService();
@@ -821,8 +928,45 @@ describe("useLoginCode cancel, retry and lifecycle", () => {
 
     await api.cancel();
 
-    expect(api.status.value).toBe("cancelled");
+    expect(api.status.value).toBe("idle");
     expect(service.cancel).not.toHaveBeenCalled();
+  });
+
+  it("treats cancel as a no-op in terminal states", async () => {
+    const approved = makeService({
+      poll: vi.fn().mockResolvedValue({
+        status: "approved",
+        token: "jwt",
+        user: { id: "u1" },
+        expiresAt: "2026-11-25T18:00:00.000Z",
+        serverTime: SERVER_TIME,
+      }),
+    });
+    const first = mountUse(approved);
+    await settle();
+    await first.api.start();
+    await settle();
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(first.api.status.value).toBe("approved");
+
+    await first.api.cancel();
+    expect(first.api.status.value).toBe("approved");
+    expect(approved.cancel).not.toHaveBeenCalled();
+    wrappers.pop()?.unmount();
+
+    const failed = makeService({
+      create: vi.fn().mockRejectedValue(new LoginCodeError("FORBIDDEN")),
+    });
+    const second = mountUse(failed);
+    await settle();
+    await second.api.start();
+    await settle();
+    expect(second.api.status.value).toBe("error");
+
+    await second.api.cancel();
+    expect(second.api.status.value).toBe("error");
+    expect(failed.cancel).not.toHaveBeenCalled();
   });
 
   it("lets a second start win over a stale create response", async () => {

@@ -85,7 +85,10 @@ function onPaste(event: ClipboardEvent): void {
   event.preventDefault();
   const target = event.target as HTMLInputElement;
   const text = event.clipboardData.getData("text");
-  const normalized = normalize(`${target.value}${text}`);
+  const start = target.selectionStart ?? target.value.length;
+  const end = target.selectionEnd ?? start;
+  const merged = `${target.value.slice(0, start)}${text}${target.value.slice(end)}`;
+  const normalized = normalize(merged);
   target.value = normalized;
   emit("update:modelValue", normalized);
 }

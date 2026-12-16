@@ -27,12 +27,6 @@ export const LOGIN_CODE_MAX_POLL_FAILURES = 5;
 export const LOGIN_CODE_MAX_POLL_BACKOFF_MS = 30_000;
 
 const TICK_INTERVAL_MS = 1000;
-const TERMINAL_STATUSES: ReadonlySet<LoginCodeStatus> = new Set([
-  "approved",
-  "expired",
-  "cancelled",
-  "error",
-]);
 
 export interface UseLoginCodeOptions {
   service?: LoginCodeService;
@@ -62,6 +56,12 @@ function parseTimestamp(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function toLoginCodeFailure(caught: unknown): LoginCodeError {
+  return caught instanceof LoginCodeError
+    ? caught
+    : new LoginCodeError("NETWORK", undefined, { retryable: true });
+}
+
 function formatCode(value: string): string {
   return value.match(/.{1,4}/g)?.join("-") ?? value;
 }
@@ -87,6 +87,7 @@ export function useLoginCode(
 
   let capabilitiesPromise: Promise<LoginCodeCapabilities | null> | null = null;
   let capabilitiesController: AbortController | null = null;
+  let capabilitiesFailure: LoginCodeError | null = null;
   let inFlight: AbortController | null = null;
   let requestToken: string | null = null;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -165,6 +166,7 @@ export function useLoginCode(
   function abortInFlight(): void {
     inFlight?.abort();
     inFlight = null;
+    polling = false;
   }
 
   function abortCapabilities(): void {
@@ -181,10 +183,14 @@ export function useLoginCode(
     const promise = service
       .capabilities({ signal: controller.signal })
       .then((result) => {
+        capabilitiesFailure = null;
         capabilities.value = result;
         return result;
       })
-      .catch(() => null)
+      .catch((caught) => {
+        capabilitiesFailure = toLoginCodeFailure(caught);
+        return null;
+      })
       .finally(() => {
         if (capabilitiesController === controller) capabilitiesController = null;
         // A failed probe is retried by the next start/retry.
@@ -246,8 +252,10 @@ export function useLoginCode(
       if (flow !== generation || attempt !== pollAttempt) return;
       handlePollFailure(caught);
     } finally {
-      polling = false;
-      if (inFlight === controller) inFlight = null;
+      if (inFlight === controller) {
+        inFlight = null;
+        polling = false;
+      }
     }
   }
 
@@ -297,10 +305,7 @@ export function useLoginCode(
   }
 
   function handlePollFailure(caught: unknown): void {
-    const failure =
-      caught instanceof LoginCodeError
-        ? caught
-        : new LoginCodeError("NETWORK", undefined, { retryable: true });
+    const failure = toLoginCodeFailure(caught);
     if (failure.code === "ABORTED") return;
 
     failures += 1;
@@ -350,6 +355,7 @@ export function useLoginCode(
     const flow = ++generation;
     pollAttempt += 1;
     abortInFlight();
+    polling = false;
     stopTimers();
     status.value = "creating";
     code.value = null;
@@ -363,7 +369,15 @@ export function useLoginCode(
 
     const resolved = await loadCapabilities();
     if (flow !== generation) return;
-    if (!resolved || !resolved.enabled || !resolved.available) {
+    if (!resolved) {
+      const failure = capabilitiesFailure ?? toLoginCodeFailure(null);
+      if (failure.code === "ABORTED") return;
+      error.value = failure;
+      status.value = "error";
+      stopTimers();
+      return;
+    }
+    if (!resolved.enabled || !resolved.available) {
       error.value = new LoginCodeError("LOGIN_CODE_UNAVAILABLE");
       status.value = "error";
       return;
@@ -384,10 +398,7 @@ export function useLoginCode(
       scheduleNextPoll();
     } catch (caught) {
       if (flow !== generation) return;
-      const failure =
-        caught instanceof LoginCodeError
-          ? caught
-          : new LoginCodeError("NETWORK", undefined, { retryable: true });
+      const failure = toLoginCodeFailure(caught);
       if (failure.code === "ABORTED") return;
       error.value = failure;
       status.value = "error";
@@ -398,7 +409,7 @@ export function useLoginCode(
   }
 
   async function cancel(): Promise<void> {
-    if (TERMINAL_STATUSES.has(status.value)) return;
+    if (status.value !== "creating" && status.value !== "waiting") return;
 
     const token = requestToken;
     generation += 1;

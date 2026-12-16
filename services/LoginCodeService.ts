@@ -197,6 +197,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
 function invalidResponse(message?: string): LoginCodeError {
   return new LoginCodeError("INVALID_RESPONSE", message);
 }
@@ -298,7 +310,20 @@ export class LoginCodeService {
       undefined,
       options.signal,
     );
-    if (!isRecord(data)) throw invalidResponse();
+    if (
+      !isRecord(data) ||
+      !isBoolean(data.enabled) ||
+      !isBoolean(data.available) ||
+      !isBoolean(data.approveRequiresPassword) ||
+      !isFiniteNumber(data.codeLength) ||
+      !isFiniteNumber(data.rotationSeconds) ||
+      !isFiniteNumber(data.graceSeconds) ||
+      !isFiniteNumber(data.ttlSeconds) ||
+      !isFiniteNumber(data.pollIntervalMs) ||
+      !isString(data.serverTime)
+    ) {
+      throw invalidResponse();
+    }
     return data as unknown as LoginCodeCapabilities;
   }
 
@@ -329,14 +354,31 @@ export class LoginCodeService {
     if (!isRecord(data)) throw invalidResponse();
 
     const status = data.status;
-    if (status === "pending" || status === "expired" || status === "cancelled") {
+    if (status === "pending") {
+      if (
+        !isString(data.codeExpiresAt) ||
+        !isString(data.expiresAt) ||
+        !isString(data.serverTime) ||
+        (data.code !== undefined && !isString(data.code))
+      ) {
+        throw invalidResponse();
+      }
       return data as unknown as LoginCodePollResult;
     }
-    if (status === "failed") {
+    if (status === "expired" || status === "cancelled" || status === "failed") {
+      if (!isString(data.expiresAt) || !isString(data.serverTime)) {
+        throw invalidResponse();
+      }
       return data as unknown as LoginCodePollResult;
     }
     if (status === "approved") {
-      if (typeof data.token !== "string") throw invalidResponse();
+      if (
+        !isString(data.token) ||
+        !isString(data.expiresAt) ||
+        !isString(data.serverTime)
+      ) {
+        throw invalidResponse();
+      }
       if (this.sessionHandler) {
         // The redemption already happened on the server: a failing session
         // writer must not turn a successful login into an error.

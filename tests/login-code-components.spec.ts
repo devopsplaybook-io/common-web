@@ -174,6 +174,32 @@ describe("LoginCodeInput", () => {
     );
   });
 
+  it("replaces the selected code on paste", async () => {
+    const wrapper = mountComponent(LoginCodeInput, { modelValue: "BCDFGHJK" });
+    const input = wrapper.get("input").element as HTMLInputElement;
+    input.setSelectionRange(0, 8);
+
+    await wrapper.get("input").trigger("paste", {
+      clipboardData: { getData: () => "wxyz-mnpq" },
+    });
+
+    expect(wrapper.emitted("update:modelValue")).toEqual([["WXYZMNPQ"]]);
+    expect(input.value).toBe("WXYZMNPQ");
+  });
+
+  it("inserts a paste at the cursor position", async () => {
+    const wrapper = mountComponent(LoginCodeInput, { modelValue: "BCDF" });
+    const input = wrapper.get("input").element as HTMLInputElement;
+    input.setSelectionRange(2, 2);
+
+    await wrapper.get("input").trigger("paste", {
+      clipboardData: { getData: () => "-xy" },
+    });
+
+    expect(wrapper.emitted("update:modelValue")).toEqual([["BCXYDF"]]);
+    expect(input.value).toBe("BCXYDF");
+  });
+
   it("falls back to the native paste when clipboardData is missing", async () => {
     const wrapper = mountComponent(LoginCodeInput, { modelValue: "" });
     const input = wrapper.get("input").element as HTMLInputElement;
@@ -523,6 +549,59 @@ describe("LoginWithCodeCard", () => {
     expect(wrapper.get('[role="status"]').text()).toBe("Waiting for approval");
     expect(service.create).toHaveBeenCalledTimes(2);
   });
+
+  it("offers a retry when the capability probe fails", async () => {
+    const service = newDeviceService({
+      capabilities: vi
+        .fn()
+        .mockRejectedValueOnce(
+          new LoginCodeError("NETWORK", undefined, { retryable: true }),
+        )
+        .mockResolvedValue(capabilities()),
+    });
+    const wrapper = mountComponent(LoginWithCodeCard, {
+      service: asService(service),
+    });
+    await settle();
+
+    expect(service.capabilities).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('[role="status"]').text()).toBe("Something went wrong");
+    expect(wrapper.text()).not.toContain("Login with a code is unavailable");
+    expect(wrapper.find(".login-with-code-value").exists()).toBe(false);
+    expect(service.create).not.toHaveBeenCalled();
+
+    await buttonWithText(wrapper, "Try again").trigger("click");
+    await settle();
+
+    expect(service.capabilities).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('[role="status"]').text()).toBe("Waiting for approval");
+    expect(service.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the unavailable state without retry when the server disables the feature", async () => {
+    for (const probe of [
+      capabilities({ enabled: false }),
+      capabilities({ available: false }),
+    ]) {
+      const service = newDeviceService({
+        capabilities: vi.fn().mockResolvedValue(probe),
+      });
+      const wrapper = mountComponent(LoginWithCodeCard, {
+        service: asService(service),
+      });
+      await settle();
+
+      expect(wrapper.get('[role="status"]').text()).toContain(
+        "Login with a code is unavailable",
+      );
+      expect(wrapper.find(".login-with-code-value").exists()).toBe(false);
+      expect(
+        wrapper.findAll("button").some((entry) => entry.text() === "Try again"),
+      ).toBe(false);
+      wrapper.unmount();
+      wrappers.pop();
+    }
+  });
 });
 
 describe("AuthorizeDeviceCard", () => {
@@ -555,13 +634,10 @@ describe("AuthorizeDeviceCard", () => {
   it("shows the unavailable state and keeps the warning visible", async () => {
     for (const capabilitiesValue of [
       capabilities({ enabled: false }),
-      null,
+      capabilities({ available: false }),
     ]) {
       const service = authorizeService({
-        capabilities:
-          capabilitiesValue === null
-            ? vi.fn().mockRejectedValue(new Error("down"))
-            : vi.fn().mockResolvedValue(capabilitiesValue),
+        capabilities: vi.fn().mockResolvedValue(capabilitiesValue),
       });
       const wrapper = mountComponent(AuthorizeDeviceCard, {
         service: asService(service),
@@ -573,6 +649,54 @@ describe("AuthorizeDeviceCard", () => {
         "Only approve if you just started a login on that device",
       );
       expect(wrapper.get("input[type='text']").attributes("disabled")).toBeDefined();
+      expect(wrapper.find(".authorize-device-error").exists()).toBe(false);
+      expect(
+        wrapper.findAll("button").some((entry) => entry.text() === "Try again"),
+      ).toBe(false);
+      wrapper.unmount();
+      wrappers.pop();
+    }
+  });
+
+  it("offers a retry when the capability probe fails", async () => {
+    for (const probeError of [
+      new LoginCodeError("NETWORK", undefined, { retryable: true }),
+      new LoginCodeError("HTTP_ERROR", undefined, { status: 503, retryable: true }),
+    ]) {
+      const service = authorizeService({
+        capabilities: vi
+          .fn()
+          .mockRejectedValueOnce(probeError)
+          .mockResolvedValue(capabilities()),
+      });
+      const wrapper = mountComponent(AuthorizeDeviceCard, {
+        service: asService(service),
+      });
+      await settle();
+
+      expect(wrapper.text()).not.toContain("Login with a code is unavailable");
+      const error = wrapper.get(".authorize-device-error");
+      expect(error.attributes("role")).toBe("alert");
+      expect(error.text()).toContain(
+        probeError.code === "NETWORK"
+          ? "The request could not be completed"
+          : "The sign-in could not be approved. Try again.",
+      );
+      expect(
+        wrapper.get("input[type='text']").attributes("disabled"),
+      ).toBeDefined();
+      expect(
+        wrapper.get("button[type='submit']").attributes("disabled"),
+      ).toBeDefined();
+
+      await buttonWithText(wrapper, "Try again").trigger("click");
+      await settle();
+
+      expect(service.capabilities).toHaveBeenCalledTimes(2);
+      expect(wrapper.find(".authorize-device-error").exists()).toBe(false);
+      expect(
+        wrapper.get("input[type='text']").attributes("disabled"),
+      ).toBeUndefined();
       wrapper.unmount();
       wrappers.pop();
     }
@@ -793,6 +917,49 @@ describe("AuthorizeDeviceCard", () => {
     await settle();
 
     expect(wrapper.text()).not.toContain("Will sign in as");
+  });
+
+  it("clears a local validation error when the code is edited", async () => {
+    const service = authorizeService();
+    const wrapper = mountComponent(AuthorizeDeviceCard, {
+      service: asService(service),
+    });
+    await settle();
+
+    await wrapper.get("input[type='text']").setValue("BCDF");
+    await wrapper.get("form").trigger("submit");
+    await settle();
+    expect(wrapper.get(".login-code-input-error").text()).toContain(
+      "That code is invalid",
+    );
+
+    await wrapper.get("input[type='text']").setValue("BCDFG");
+    await settle();
+    expect(wrapper.find(".login-code-input-error").exists()).toBe(false);
+  });
+
+  it("clears a failed preview code error when the code is edited", async () => {
+    const service = authorizeService({
+      preview: vi
+        .fn()
+        .mockRejectedValueOnce(new LoginCodeError("INVALID_CODE"))
+        .mockResolvedValue(PREVIEW),
+    });
+    const wrapper = mountComponent(AuthorizeDeviceCard, {
+      service: asService(service),
+    });
+    await settle();
+
+    await wrapper.get("input[type='text']").setValue("BCDFGHJK");
+    await wrapper.get("form").trigger("submit");
+    await settle();
+    expect(wrapper.get(".login-code-input-error").text()).toContain(
+      "That code is invalid",
+    );
+
+    await wrapper.get("input[type='text']").setValue("HJKLMNPQ");
+    await settle();
+    expect(wrapper.find(".login-code-input-error").exists()).toBe(false);
   });
 
   it("cancels and resets the form", async () => {

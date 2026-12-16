@@ -16,6 +16,10 @@
       <LoginWithCodeCard :service="failingService" />
     </section>
 
+    <section data-scenario="login-capabilities-error">
+      <LoginWithCodeCard :service="loginCapabilitiesErrorService" />
+    </section>
+
     <section data-scenario="authorize-entry">
       <AuthorizeDeviceCard :service="entryService" />
     </section>
@@ -26,6 +30,10 @@
 
     <section data-scenario="authorize-error">
       <AuthorizeDeviceCard :service="previewErrorService" />
+    </section>
+
+    <section data-scenario="authorize-capabilities-error">
+      <AuthorizeDeviceCard :service="authorizeCapabilitiesErrorService" />
     </section>
 
     <section data-scenario="input-normal">
@@ -59,6 +67,7 @@ const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36";
 
 interface StubServiceOptions {
+  capabilitiesFails?: boolean;
   createFails?: boolean;
   previewFails?: boolean;
 }
@@ -70,17 +79,22 @@ function createStubService(
     new Date(Date.now() + seconds * 1000).toISOString();
 
   const service = {
-    capabilities: async () => ({
-      enabled: true,
-      available: true,
-      codeLength: 8,
-      rotationSeconds: 30,
-      graceSeconds: 60,
-      ttlSeconds: 300,
-      pollIntervalMs: 3_600_000,
-      approveRequiresPassword: false,
-      serverTime: SERVER_TIME,
-    }),
+    capabilities: async () => {
+      if (options.capabilitiesFails) {
+        throw new LoginCodeError("NETWORK", undefined, { retryable: true });
+      }
+      return {
+        enabled: true,
+        available: true,
+        codeLength: 8,
+        rotationSeconds: 30,
+        graceSeconds: 60,
+        ttlSeconds: 300,
+        pollIntervalMs: 3_600_000,
+        approveRequiresPassword: false,
+        serverTime: SERVER_TIME,
+      };
+    },
     create: async () => {
       if (options.createFails) {
         throw new LoginCodeError("NETWORK", undefined, { retryable: true });
@@ -122,9 +136,15 @@ function createStubService(
 const waitingService = createStubService();
 const plainService = createStubService();
 const failingService = createStubService({ createFails: true });
+const loginCapabilitiesErrorService = createStubService({
+  capabilitiesFails: true,
+});
 const entryService = createStubService();
 const previewService = createStubService();
 const previewErrorService = createStubService({ previewFails: true });
+const authorizeCapabilitiesErrorService = createStubService({
+  capabilitiesFails: true,
+});
 
 const normalCode = ref("ABC123");
 const errorCode = ref("ABC123");
