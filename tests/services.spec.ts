@@ -264,6 +264,28 @@ describe("Config injection", () => {
       { timeout: 5_000 },
     );
   });
+
+  it("exposes a frozen synchronous snapshot without per-call allocation", async () => {
+    const defaults = Config.snapshot();
+    expect(defaults).toEqual({ SERVER_URL: "/api" });
+    expect(Object.isFrozen(defaults)).toBe(true);
+    expect(Config.snapshot()).toBe(defaults);
+
+    Config.set({ SERVER_URL: " https://api.example.com/ " });
+    const updated = Config.snapshot();
+    expect(updated).toEqual({ SERVER_URL: "https://api.example.com" });
+    expect(Object.isFrozen(updated)).toBe(true);
+    expect(updated).not.toBe(defaults);
+    expect(Config.snapshot()).toBe(updated);
+
+    const copy = await Config.get();
+    expect(copy).toEqual(updated);
+    expect(copy).not.toBe(updated);
+
+    Config.reset();
+    expect(Config.snapshot()).toEqual({ SERVER_URL: "/api" });
+    expect(Config.snapshot()).toBe(defaults);
+  });
 });
 
 describe("Config URL normalisation", () => {

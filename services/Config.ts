@@ -2,7 +2,7 @@ export interface AppConfig {
   SERVER_URL: string;
 }
 
-const DEFAULT_CONFIG: AppConfig = { SERVER_URL: "/api" };
+const DEFAULT_CONFIG: Readonly<AppConfig> = Object.freeze({ SERVER_URL: "/api" });
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 let insecureUrlWarned = false;
@@ -32,10 +32,14 @@ function warnAboutInsecureUrl(serverUrl: string): void {
 }
 
 export default class Config {
-  private static overrides: Partial<AppConfig> = {};
+  private static current: Readonly<AppConfig> = DEFAULT_CONFIG;
+
+  static snapshot(): Readonly<AppConfig> {
+    return Config.current;
+  }
 
   static async get(): Promise<AppConfig> {
-    return { ...DEFAULT_CONFIG, ...Config.overrides };
+    return { ...Config.snapshot() };
   }
 
   static set(config: Partial<AppConfig>): void {
@@ -44,11 +48,11 @@ export default class Config {
       next.SERVER_URL = normalizeServerUrl(config.SERVER_URL);
       warnAboutInsecureUrl(next.SERVER_URL);
     }
-    Config.overrides = { ...Config.overrides, ...next };
+    Config.current = Object.freeze({ ...Config.current, ...next });
   }
 
   static reset(): void {
-    Config.overrides = {};
+    Config.current = DEFAULT_CONFIG;
     insecureUrlWarned = false;
   }
 }

@@ -287,6 +287,28 @@ describe("axios auth interceptors", () => {
     expect(second?.headers.get("Authorization")).toBeUndefined();
   });
 
+  it("reads SERVER_URL synchronously without calling Config.get", async () => {
+    Config.set({ SERVER_URL: "https://api.example.com" });
+    const token = validToken();
+    await AuthService.saveToken(token);
+    const getSpy = vi.spyOn(Config, "get");
+    const seen: InternalAxiosRequestConfig[] = [];
+    const instance = recordingInstance((config) => {
+      seen.push(config);
+    });
+
+    await instance.get("https://api.example.com/collect");
+    await instance.get("https://other.example.com/collect");
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(seen[0]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+    expect(seen[1]?.headers.get("Authorization")).toBeUndefined();
+
+    Config.set({ SERVER_URL: "https://other.example.com" });
+    await instance.get("https://other.example.com/collect");
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(seen[2]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+  });
+
   it("allows explicitly configured extra origins", async () => {
     const token = validToken();
     await AuthService.saveToken(token);

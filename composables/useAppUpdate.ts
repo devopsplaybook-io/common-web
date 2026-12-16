@@ -1,6 +1,8 @@
 import { onMounted, onUnmounted, ref, type Ref } from "vue";
 import { AppUpdateService } from "../services/AppUpdateService";
 
+export const APP_UPDATE_EVENT_MIN_INTERVAL_MS = 2000;
+
 export interface UseAppUpdateOptions {
   currentBuildId?: string | null;
   fetchLatestBuildId: () => Promise<string | null>;
@@ -64,6 +66,13 @@ export function useAppUpdate(options: UseAppUpdateOptions): UseAppUpdate {
     syncFromService();
   }
 
+  async function checkFromEvent(): Promise<void> {
+    await service.checkNow({
+      minIntervalMs: APP_UPDATE_EVENT_MIN_INTERVAL_MS,
+    });
+    syncFromService();
+  }
+
   function start(): () => void {
     stopFn = service.start();
     return stopFn;
@@ -73,6 +82,7 @@ export function useAppUpdate(options: UseAppUpdateOptions): UseAppUpdate {
     const fn = stopFn;
     stopFn = null;
     fn?.();
+    service.stop();
     updateAvailable.value = false;
     dismissed.value = false;
     latestBuildId.value = null;
@@ -120,11 +130,11 @@ export function useAppUpdate(options: UseAppUpdateOptions): UseAppUpdate {
   }
 
   function onVisibilityChange(): void {
-    if (document.visibilityState === "visible") void checkNow();
+    if (document.visibilityState === "visible") void checkFromEvent();
   }
 
   function onOnlineOrFocus(): void {
-    void checkNow();
+    void checkFromEvent();
   }
 
   onMounted(() => {

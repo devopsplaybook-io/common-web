@@ -100,9 +100,12 @@ connectivity right after hydration. The default copy is the neutral
   `isDark` reflects the effective theme: the default `system` preference
   follows `prefers-color-scheme`, including live operating-system changes, and
   `toggleTheme()` toggles from that effective value. Use `setTheme("system")`
-  to return to the operating-system preference. When `localStorage` is missing
-  (SSR) or blocked (sandboxed iframe, privacy mode), the theme still applies
-  and only persistence is skipped.
+  to return to the operating-system preference. `setTheme()` and
+  `toggleTheme()` are client-only: on the server (`typeof window ===
+  "undefined"`) they are no-ops, so a server call cannot leak a preference into
+  the module-level state shared across SSR requests. When `localStorage` is
+  missing (SSR) or blocked (sandboxed iframe, privacy mode), the theme still
+  applies and only persistence is skipped.
   The layer also injects a small pre-paint `<head>` script that applies
   `data-theme` from `localStorage` and `prefers-color-scheme` before first
   paint, so a stored dark preference no longer flashes the light theme during
@@ -132,16 +135,24 @@ connectivity right after hydration. The default copy is the neutral
   `dismissed` and `latestBuildId` refs plus the `checkNow`, `start`, `stop`,
   `reload` and `dismiss` actions. It checks on mount, on tab-visible, on
   `online` and on `focus`, and every `intervalMs` (default 5 minutes) while the
-  tab is visible; `reload()` awaits `beforeReload()` first (throwing from it
-  vetoes the reload, which can then be retried later) and reloads exactly once.
+  tab is visible; event-triggered checks are coalesced with a short minimum
+  interval (2 s, `APP_UPDATE_EVENT_MIN_INTERVAL_MS`) after a completed probe so
+  rapid `visibilitychange`/`focus`/`online` bursts run at most one probe, while
+  a failed probe does not suppress a later retry. `stop()` invalidates an
+  in-flight probe, so a late result can never raise `updateAvailable` or invoke
+  `onUpdateAvailable`; `reload()` awaits `beforeReload()` first (throwing from
+  it vetoes the reload, which can then be retried later) and reloads exactly
+  once. Manual `checkNow()` and the interval tick are not throttled.
   Mount it once per application (for example in the root layout): every call
   creates its own `AppUpdateService` with its own interval and
   `visibilitychange`/`online`/`focus` listeners. See "App update notice" below.
 - The update toolkit is also available as framework-agnostic services through
   package deep imports: `BuildVersionProbe` (manifest probe with an
   `/index.html` fallback), `AppUpdateService` (the scheduler behind the
-  composable) and `ServiceWorkerUpdate` (`acceptServiceWorkerUpdate`, which
-  posts `SKIP_WAITING`, waits for `controllerchange` and reloads once).
+  composable, with `start()`, `stop()`, `checkNow({ minIntervalMs? })`,
+  `dismiss()`, `updateAvailable` and `latestBuildId`), and `ServiceWorkerUpdate`
+  (`acceptServiceWorkerUpdate`, which posts `SKIP_WAITING`, waits for
+  `controllerchange` and reloads once).
 - Services are available through package deep imports, for example
   `@devopsplaybook.io/common-web/services/AuthService`. `PreferencesService`
   and `RefreshIntervalService` guard every `localStorage` access through the
@@ -759,6 +770,14 @@ in a production build. A non-same-origin
 cross-origin requests receive the bearer token only when that origin is the
 configured `SERVER_URL` origin or listed in `allowedOrigins`.
 
+`Config.snapshot()` returns the current normalized configuration synchronously
+as a frozen read-only object, with no per-call allocation; the Axios auth
+interceptor reads `SERVER_URL` from it on every request to keep the same origin
+checks without an async hop. `Config.get()` still returns an independent
+mutable copy for existing callers, `Config.set()` replaces the cached snapshot
+so the next request sees the new value, and `Config.reset()` restores the
+defaults.
+
 ### Service fallbacks
 
 `UserService.isInitialized({ timeoutMs = 5000, signal, cacheTtlMs = 0 } = {})`
@@ -785,7 +804,8 @@ composables guard their browser-only access.
 - `useTheme()` keeps module-level state, but touches `document`, `window` and
   `localStorage` only in `onMounted` (which never runs during SSR) and through
   the guarded `BrowserStorage` helper; the server always renders the default
-  `system` preference.
+  `system` preference, and `setTheme()` / `toggleTheme()` are no-ops on the
+  server so they cannot mutate the shared state across requests.
 - `useOfflineStatus()` initialises `isOnline` to `true`, so the server and the
   first client render agree; the real value is read in `onMounted`, so an
   offline page shows the banner right after hydration instead of in server
@@ -793,8 +813,10 @@ composables guard their browser-only access.
 - `useAppHeight()` touches `window` only inside `onMounted`.
 - `useAppUpdate()` registers its listeners and starts polling only in
   `onMounted`; the server renders `updateAvailable: false` and schedules no
-  timers. `BuildVersionProbe` and `acceptServiceWorkerUpdate` guard their
-  browser access, so they are safe to import on the server.
+  timers. Event-triggered checks coalesce with a short minimum interval after a
+  completed probe, and `stop()` ignores late probe results.
+  `BuildVersionProbe` and `acceptServiceWorkerUpdate` guard their browser
+  access, so they are safe to import on the server.
 - `useLoginCode()` loads capabilities and starts polling only in `onMounted`, so
   the server renders `idle` (the card shows `Preparing a code…`); `LoginCodeService`
   touches no browser global and is safe to call from a server context.

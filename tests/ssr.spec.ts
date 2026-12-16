@@ -196,6 +196,28 @@ describe("SSR rendering", () => {
     expect(html).toContain("system/light");
   });
 
+  it("keeps useTheme mutations client-only on the server", async () => {
+    const ThemeProbe = defineComponent({
+      setup() {
+        const theme = useTheme();
+        const initial = `${theme.preference.value}/${theme.isDark.value ? "dark" : "light"}`;
+        theme.setTheme("dark");
+        theme.toggleTheme();
+        return () =>
+          h(
+            "span",
+            `${initial}|${theme.preference.value}/${theme.isDark.value ? "dark" : "light"}`,
+          );
+      },
+    });
+
+    const first = await renderToString(createSSRApp(ThemeProbe));
+    expect(first).toContain("system/light|system/light");
+
+    const second = await renderToString(createSSRApp(ThemeProbe));
+    expect(second).toContain("system/light|system/light");
+  });
+
   it("uses the documented storage fallbacks without a browser", () => {
     expect(PreferencesService.get("density")).toBeNull();
     expect(() => PreferencesService.set("density", "compact")).not.toThrow();

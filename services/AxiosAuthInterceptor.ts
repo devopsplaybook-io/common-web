@@ -164,7 +164,7 @@ export function registerAxiosAuthInterceptors(
     }
 
     const uri = effectiveUri(instance, config);
-    const { SERVER_URL } = await Config.get();
+    const { SERVER_URL } = Config.snapshot();
     if (!isAllowedTarget(uri, absoluteOrigin(SERVER_URL), allowedOrigins)) {
       return config;
     }

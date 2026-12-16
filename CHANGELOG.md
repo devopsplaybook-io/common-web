@@ -5,6 +5,39 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-16
+
+### Fixed
+
+- `AppUpdateService.stop()` (also callable on the service and invoked by
+  `useAppUpdate().stop()`) now invalidates any in-flight probe through a
+  generation counter: a late result can no longer set `updateAvailable`, expose
+  `latestBuildId` or invoke `onUpdateAvailable`, and a restarted run is never
+  cleared by a stale probe.
+- `useTheme().setTheme()` and `toggleTheme()` are no-ops on the server, so an
+  SSR call cannot mutate the module-level preference shared across requests or
+  cause hydration mismatches.
+- `useAppUpdate()` coalesces `visibilitychange`/`online`/`focus` checks with a
+  short minimum interval (`APP_UPDATE_EVENT_MIN_INTERVAL_MS`, 2 s) after a
+  completed probe, preventing duplicate update probes from burst events while
+  still retrying immediately after a failed probe.
+
+### Changed
+
+- `AxiosAuthInterceptor` reads `SERVER_URL` through the synchronous
+  `Config.snapshot()` instead of awaiting `Config.get()`, removing an async hop
+  and config allocation from every request while preserving the origin checks.
+
+### Added
+
+- `Config.snapshot()` returns the cached frozen configuration synchronously
+  without per-call allocation; `Config.set()` updates the cached snapshot and
+  `Config.reset()` restores the defaults. `Config.get()` still returns an
+  independent copy.
+- `AppUpdateService.stop()` and `AppUpdateService.checkNow({ minIntervalMs? })`
+  for explicit stopping and optional throttling, plus the exported
+  `APP_UPDATE_EVENT_MIN_INTERVAL_MS` constant.
+
 ## [0.21.0] - 2026-12-16
 
 ### Fixed
