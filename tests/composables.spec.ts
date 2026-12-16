@@ -10,6 +10,7 @@ import { useTheme } from "@devopsplaybook.io/common-web/composables/useTheme";
 import {
   AUTH_TOKEN_KEY,
   AuthService,
+  LEGACY_TOKEN_KEYS,
 } from "@devopsplaybook.io/common-web/services/AuthService";
 import { AuthenticationStore } from "@devopsplaybook.io/common-web/stores/AuthenticationStore";
 
@@ -648,6 +649,65 @@ describe("authentication store reactivity", () => {
 
     localStorage.removeItem(AUTH_TOKEN_KEY);
     window.dispatchEvent(new StorageEvent("storage", { key: AUTH_TOKEN_KEY }));
+    await flushPromises();
+
+    expect(authentication.isAuthenticated).toBe(false);
+  });
+
+  it("turns true on a cross-tab canonical token update", async () => {
+    setActivePinia(createPinia());
+    const authentication = AuthenticationStore();
+    expect(authentication.isAuthenticated).toBe(false);
+
+    localStorage.setItem(AUTH_TOKEN_KEY, validToken());
+    window.dispatchEvent(new StorageEvent("storage", { key: AUTH_TOKEN_KEY }));
+    await flushPromises();
+
+    expect(authentication.isAuthenticated).toBe(true);
+  });
+
+  it.each(LEGACY_TOKEN_KEYS)(
+    "turns true on a cross-tab legacy %s token update",
+    async (legacyKey) => {
+      setActivePinia(createPinia());
+      const authentication = AuthenticationStore();
+      expect(authentication.isAuthenticated).toBe(false);
+
+      localStorage.setItem(legacyKey, validToken());
+      window.dispatchEvent(new StorageEvent("storage", { key: legacyKey }));
+      await flushPromises();
+
+      expect(authentication.isAuthenticated).toBe(true);
+    },
+  );
+
+  it.each(LEGACY_TOKEN_KEYS)(
+    "turns false on a cross-tab legacy %s token removal",
+    async (legacyKey) => {
+      setActivePinia(createPinia());
+      const authentication = AuthenticationStore();
+      await AuthService.saveToken(validToken());
+      await authentication.ensureAuthenticated();
+      expect(authentication.isAuthenticated).toBe(true);
+
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      localStorage.removeItem(legacyKey);
+      window.dispatchEvent(new StorageEvent("storage", { key: legacyKey }));
+      await flushPromises();
+
+      expect(authentication.isAuthenticated).toBe(false);
+    },
+  );
+
+  it("refreshes on a cross-tab storage clear", async () => {
+    setActivePinia(createPinia());
+    const authentication = AuthenticationStore();
+    await AuthService.saveToken(validToken());
+    await authentication.ensureAuthenticated();
+    expect(authentication.isAuthenticated).toBe(true);
+
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
     await flushPromises();
 
     expect(authentication.isAuthenticated).toBe(false);

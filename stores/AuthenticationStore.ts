@@ -1,7 +1,16 @@
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { onScopeDispose, ref } from "vue";
 import { EventBus, EventTypes } from "../composables/EventBus";
-import { AUTH_TOKEN_KEY, AuthService } from "../services/AuthService";
+import {
+  AUTH_TOKEN_KEY,
+  AuthService,
+  LEGACY_TOKEN_KEYS,
+} from "../services/AuthService";
+
+const AUTH_STORAGE_KEYS: readonly string[] = [
+  AUTH_TOKEN_KEY,
+  ...LEGACY_TOKEN_KEYS,
+];
 
 let storageSyncRegistered = false;
 
@@ -9,7 +18,7 @@ function registerStorageSync(): void {
   if (storageSyncRegistered) return;
   storageSyncRegistered = true;
   window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === AUTH_TOKEN_KEY) {
+    if (event.key === null || AUTH_STORAGE_KEYS.includes(event.key)) {
       EventBus.emit(EventTypes.AUTH_UPDATED, undefined);
     }
   });

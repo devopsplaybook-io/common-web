@@ -123,6 +123,7 @@ afterEach(() => {
   Config.reset();
   EventBus.all.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("axios auth interceptors", () => {
@@ -185,7 +186,18 @@ describe("axios auth interceptors", () => {
     "https://third-party.example.com/collect",
     "//third-party.example.com/collect",
     "http:third-party.example.com/collect",
-  ])("does not attach the token to %s", async (url) => {
+    "/\\evil.com/steal",
+    "\\\\evil.com/steal",
+    "/\t/evil.com/steal",
+    "/\n/evil.com/steal",
+    "/\r/evil.com/steal",
+    "///evil.com/steal",
+    "\t//evil.com/steal",
+    " //evil.com/steal",
+    "http://[",
+    "",
+    "   ",
+  ])("does not attach the token to %j", async (url) => {
     await AuthService.saveToken(validToken());
     let seen: InternalAxiosRequestConfig | undefined;
     const instance = recordingInstance((config) => {
@@ -197,6 +209,65 @@ describe("axios auth interceptors", () => {
     expect(seen).toBeDefined();
     expect(seen?.headers.get("Authorization")).toBeUndefined();
   });
+
+  it("attaches the token to a relative path with a URL-like query and fragment", async () => {
+    const token = validToken();
+    await AuthService.saveToken(token);
+    const seen: InternalAxiosRequestConfig[] = [];
+    const instance = recordingInstance((config) => {
+      seen.push(config);
+    });
+
+    await instance.get("/api/resources?next=//evil.com");
+    await instance.get("/api/resources#//evil.com");
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+    expect(seen[1]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+  });
+
+  it("attaches the token to a protocol-relative request for the page origin", async () => {
+    const token = validToken();
+    await AuthService.saveToken(token);
+    let seen: InternalAxiosRequestConfig | undefined;
+    const instance = recordingInstance((config) => {
+      seen = config;
+    });
+
+    await instance.get(`//${window.location.host}/api/resources`);
+
+    expect(seen?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+  });
+
+  it.each([
+    ["missing window", undefined],
+    ["null page origin", { location: { origin: "null" } }],
+    ["invalid page origin", { location: { origin: "not a url" } }],
+  ])(
+    "fails closed for relative targets with %s but keeps absolute allowed targets",
+    async (_label, fakeWindow) => {
+      vi.stubGlobal("window", fakeWindow);
+      Config.set({ SERVER_URL: "https://api.example.com" });
+      const token = validToken();
+      await AuthService.saveToken(token);
+      const seen: InternalAxiosRequestConfig[] = [];
+      const instance = recordingInstance(
+        (config) => {
+          seen.push(config);
+        },
+        { allowedOrigins: ["https://analytics.example.com"] },
+      );
+
+      await instance.get("/api/resources");
+      await instance.get("https://api.example.com/collect");
+      await instance.get("https://analytics.example.com/collect");
+
+      expect(seen).toHaveLength(3);
+      expect(seen[0]?.headers.get("Authorization")).toBeUndefined();
+      expect(seen[1]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+      expect(seen[2]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
+    },
+  );
 
   it("attaches the token to an absolute SERVER_URL origin only", async () => {
     Config.set({ SERVER_URL: "https://api.example.com" });

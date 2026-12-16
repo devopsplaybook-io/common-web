@@ -5,6 +5,24 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-16
+
+### Fixed
+
+- `AxiosAuthInterceptor` resolves request targets with the WHATWG URL parser
+  before comparing origins. Backslash, control-character and other ambiguous
+  targets that resolve to a disallowed origin (for example `/\evil.com` or
+  `//evil.com` with embedded tabs) no longer receive the bearer token, and
+  unparseable or relative targets fail closed when the page origin is missing,
+  opaque or invalid.
+- Cross-tab `storage` sync in `AuthenticationStore` now reacts to changes and
+  removals of the legacy auth keys as well as the canonical `auth_token` key,
+  so a logout or login from an older app version refreshes `isAuthenticated`.
+
+### Added
+
+- Exported `LEGACY_TOKEN_KEYS` from `AuthService`.
+
 ## [0.19.0] - 2026-12-01
 
 ### Changed

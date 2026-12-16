@@ -12,7 +12,7 @@ export const AUTH_TOKEN_KEY = "auth_token";
 
 /** Default polling cadence of {@link AuthService.startSessionRenewal}. */
 export const SESSION_RENEWAL_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-const LEGACY_TOKEN_KEYS = ["AUTH_TOKEN", "AUTH_TOKEN_KEY"] as const;
+export const LEGACY_TOKEN_KEYS = ["AUTH_TOKEN", "AUTH_TOKEN_KEY"] as const;
 
 const RENEWAL_TIMEOUT_MS = 3_000;
 const RENEWAL_RETRY_DELAY_MS = 500;
