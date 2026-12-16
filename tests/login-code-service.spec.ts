@@ -359,7 +359,11 @@ describe("LoginCodeService responses", () => {
 
   it("returns expired, cancelled and failed poll statuses", async () => {
     for (const status of ["expired", "cancelled", "failed"] as const) {
-      const { http } = recordingHttp(() => ({ status, serverTime: SERVER_TIME }));
+      const { http } = recordingHttp(() => ({
+        status,
+        expiresAt: "2026-11-25T18:00:00.000Z",
+        serverTime: SERVER_TIME,
+      }));
       await expect(
         new LoginCodeService({ http, baseUrl: "/lc" }).poll("t"),
       ).resolves.toMatchObject({ status });
@@ -397,6 +401,95 @@ describe("LoginCodeService responses", () => {
       await expect(
         new LoginCodeService({ http, baseUrl: "/lc" }).create(),
       ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+
+  it("validates the capability payload fields", async () => {
+    const invalid = [
+      { ...CAPABILITIES, enabled: "yes" },
+      { ...CAPABILITIES, enabled: undefined },
+      { ...CAPABILITIES, available: 1 },
+      { ...CAPABILITIES, approveRequiresPassword: "no" },
+      { ...CAPABILITIES, codeLength: "8" },
+      { ...CAPABILITIES, codeLength: Number.NaN },
+      { ...CAPABILITIES, rotationSeconds: null },
+      { ...CAPABILITIES, graceSeconds: undefined },
+      { ...CAPABILITIES, ttlSeconds: "300" },
+      { ...CAPABILITIES, pollIntervalMs: Number.POSITIVE_INFINITY },
+      { ...CAPABILITIES, serverTime: 123 },
+    ];
+
+    for (const response of invalid) {
+      const { http } = recordingHttp(() => response);
+      await expect(
+        new LoginCodeService({ http, baseUrl: "/lc" }).capabilities(),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+
+  it("validates the pending poll payload fields", async () => {
+    const PENDING = {
+      status: "pending",
+      codeExpiresAt: "2026-11-25T12:00:30.000Z",
+      expiresAt: "2026-11-25T12:05:00.000Z",
+      serverTime: SERVER_TIME,
+    };
+    const invalid = [
+      { ...PENDING, codeExpiresAt: 123 },
+      { ...PENDING, codeExpiresAt: undefined },
+      { ...PENDING, expiresAt: null },
+      { ...PENDING, serverTime: 12 },
+      { ...PENDING, code: 123 },
+      { ...PENDING, code: null },
+    ];
+
+    for (const response of invalid) {
+      const { http } = recordingHttp(() => response);
+      await expect(
+        new LoginCodeService({ http, baseUrl: "/lc" }).poll("t"),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+
+  it("validates the approved poll payload before calling onSession", async () => {
+    const onSession = vi.fn(async () => {});
+    const APPROVED = {
+      status: "approved",
+      token: "jwt",
+      user: null,
+      expiresAt: "2026-11-25T18:00:00.000Z",
+      serverTime: SERVER_TIME,
+    };
+    const invalid = [
+      { status: "approved", user: null, expiresAt: APPROVED.expiresAt, serverTime: SERVER_TIME },
+      { ...APPROVED, token: 123 },
+      { ...APPROVED, expiresAt: 5 },
+      { ...APPROVED, expiresAt: undefined },
+      { ...APPROVED, serverTime: undefined },
+    ];
+
+    for (const response of invalid) {
+      const { http } = recordingHttp(() => response);
+      await expect(
+        new LoginCodeService({ http, baseUrl: "/lc", onSession }).poll("t"),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+    expect(onSession).not.toHaveBeenCalled();
+  });
+
+  it("validates the terminal poll payload fields", async () => {
+    for (const status of ["expired", "cancelled", "failed"] as const) {
+      const invalid = [
+        { status, serverTime: SERVER_TIME },
+        { status, expiresAt: 1, serverTime: SERVER_TIME },
+        { status, expiresAt: "2026-11-25T18:00:00.000Z", serverTime: null },
+      ];
+      for (const response of invalid) {
+        const { http } = recordingHttp(() => response);
+        await expect(
+          new LoginCodeService({ http, baseUrl: "/lc" }).poll("t"),
+        ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+      }
     }
   });
 

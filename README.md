@@ -346,7 +346,9 @@ throw `LoginCodeError` with a stable `code`, an optional HTTP `status` and a
 `UNAUTHENTICATED` and `FORBIDDEN`; transport and parsing failures map to
 `NETWORK`, `TIMEOUT`, `ABORTED`, `HTTP_ERROR`, `INVALID_RESPONSE` or `FAILED`.
 Messages are fixed and never include a code, a request token or a response body,
-so they are safe to log. `getAuthHeader` may return a header map or `{ headers }`
+so they are safe to log. `capabilities` and every `poll` status payload are
+type-validated against the documented fields; a missing or wrongly typed field
+throws `INVALID_RESPONSE`. `getAuthHeader` may return a header map or `{ headers }`
 and may be async; if it throws, the call fails with `UNAUTHENTICATED` rather than
 sending an unauthenticated approval. A rejected `onSession` does not turn a
 successful redemption into an error.
@@ -365,7 +367,10 @@ is safe during SSR (it touches browser APIs only in `onMounted`). It exposes:
 - `start()`, `cancel()` and `retry()`.
 
 `start()` loads the capabilities and, when available, creates one request and
-polls every `pollIntervalMs` (2 seconds by default). When the displayed code
+polls every `pollIntervalMs` (2 seconds by default). A failed capability probe
+keeps its error code (`NETWORK`, `TIMEOUT`, `HTTP_ERROR`, …) so callers can
+retry; `LOGIN_CODE_UNAVAILABLE` is reserved for capabilities the server reports
+as `enabled: false` or `available: false`. When the displayed code
 reaches its `codeExpiresAt`, the next poll is fired exactly at that deadline
 with `refreshCode: true`, so the server rotates the code promptly instead of
 showing "New code in 0s" until the next periodic poll. While the page is hidden
@@ -382,17 +387,19 @@ pending continuations.
 
 `<LoginCodeInput v-model="code" label="Login code" :error="error" :length="8" />`
 renders a visible label, normalises input to the documented alphabet (uppercase,
-spaces and hyphens stripped), prevents paste from doubling characters when the
-clipboard payload is available (and otherwise lets the browser paste natively
-before normalising on input) and emits `submit` on Enter when complete. Its
+spaces and hyphens stripped), replaces the current selection (or inserts at the
+caret) and normalises when the clipboard payload is available (and otherwise
+lets the browser paste natively before normalising on input) and emits `submit`
+on Enter when complete. Its
 accessible name spells the characters
 (`Login code: B C D F G H J K`), and an `error` renders a `role="alert"` message
 linked by `aria-describedby`.
 
 `<LoginWithCodeCard>` shows the created code with copy, refresh and expiry
 countdowns, a polite live status region and Cancel / Use password instead /
-Try again actions. Try again appears after an error, expiry or cancellation and
-starts a fresh request. Props: `service`, `autoStart` (default `true`), `onSession`
+Try again actions. Try again appears after an error, expiry or cancellation
+(including a retryable capability-probe failure) and starts a fresh request.
+Props: `service`, `autoStart` (default `true`), `onSession`
 and `labels` (a `Partial` of the English defaults: `title`, `instructions`,
 `codeLabel`, `preparing`, `waiting`, `approved`, `expired`, `cancelled`, `error`,
 `unavailable`, `refreshIn` / `expiresIn` (`{seconds}` placeholder), `copy`,
@@ -405,9 +412,12 @@ request and expiry times and the approving account before approval, and requires
 a password only when the capabilities say so. Props: `service` and `labels`
 (`title`, `warning`, `codeLabel`, `preview`, `approve`, `cancel`, `password`,
 `willSignInAs`, `deviceLabel`, `userAgentLabel`, `requestedAt`, `expiresAt`,
-`approved`, `unavailable`, `preparing`, `invalidCode`, `alreadyUsed`,
+`approved`, `unavailable`, `preparing`, `retry`, `invalidCode`, `alreadyUsed`,
 `rateLimited`, `passwordRequired`, `unauthenticated`, `forbidden`, `network`,
-`generic`). Events: `approved` with the approval body and `cancel`. Error copy
+`generic`). Events: `approved` with the approval body and `cancel`. When the
+capability probe fails with a retryable error, the card shows the error and a
+Try again action that re-fetches capabilities; the unavailable state is reserved
+for capabilities the server disables. Error copy
 is local and generic; the server message is never rendered. Both cards render a
 live region only for status changes, and `AuthorizeDeviceCard` keeps the warning
 visible in every state.
@@ -607,8 +617,9 @@ only `color-scheme`, so the components fall back to their documented
 tarball, exactly like a consumer.
 
 Scenarios (each a `[data-scenario]` section rendered by both hosts): the
-`LoginWithCodeCard` waiting state, its `variant="plain"` embedding and its retry
-state; the `AuthorizeDeviceCard` code-entry, preview and rate-limited error
+`LoginWithCodeCard` waiting state, its `variant="plain"` embedding, its retry
+state and its retryable capability-probe error state; the `AuthorizeDeviceCard`
+code-entry, preview, rate-limited error and retryable capability-probe error
 states; and `LoginCodeInput` in its normal and error states. Per scenario the
 harness checks code text, muted labels, primary and secondary button labels,
 the warning callout, error text and input text against their actual backgrounds.

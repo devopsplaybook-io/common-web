@@ -16,6 +16,10 @@
       <LoginWithCodeCard :service="failingService" />
     </section>
 
+    <section data-scenario="login-capabilities-error">
+      <LoginWithCodeCard :service="loginCapabilitiesErrorService" />
+    </section>
+
     <section data-scenario="authorize-entry">
       <AuthorizeDeviceCard :service="entryService" />
     </section>
@@ -26,6 +30,10 @@
 
     <section data-scenario="authorize-error">
       <AuthorizeDeviceCard :service="previewErrorService" />
+    </section>
+
+    <section data-scenario="authorize-capabilities-error">
+      <AuthorizeDeviceCard :service="authorizeCapabilitiesErrorService" />
     </section>
 
     <section data-scenario="input-normal">
@@ -51,9 +59,15 @@ import { createStubService } from "./stub-service";
 const waitingService = createStubService();
 const plainService = createStubService();
 const failingService = createStubService({ createFails: true });
+const loginCapabilitiesErrorService = createStubService({
+  capabilitiesFails: true,
+});
 const entryService = createStubService();
 const previewService = createStubService();
 const previewErrorService = createStubService({ previewFails: true });
+const authorizeCapabilitiesErrorService = createStubService({
+  capabilitiesFails: true,
+});
 
 const normalCode = ref("ABC123");
 const errorCode = ref("ABC123");

@@ -15,9 +15,10 @@ import {
 import LoginCodeInput from "@devopsplaybook.io/common-web/components/LoginCodeInput.vue";
 import LoginWithCodeCard from "@devopsplaybook.io/common-web/components/LoginWithCodeCard.vue";
 import AuthorizeDeviceCard from "@devopsplaybook.io/common-web/components/AuthorizeDeviceCard.vue";
-import type {
-  LoginCodeCapabilities,
-  LoginCodeService,
+import {
+  LoginCodeError,
+  type LoginCodeCapabilities,
+  type LoginCodeService,
 } from "@devopsplaybook.io/common-web/services/LoginCodeService";
 
 const wrappers: Array<{ unmount: () => void }> = [];
@@ -99,6 +100,14 @@ function unusableDeviceService(): LoginCodeService {
     create: () => Promise.reject(new Error("disabled")),
     poll: () => new Promise(() => {}),
     cancel: () => Promise.resolve({ status: "cancelled", serverTime: SERVER_TIME }),
+  });
+}
+
+function failingCapabilityService(): LoginCodeService {
+  return asService({
+    capabilities: async () => {
+      throw new LoginCodeError("NETWORK", undefined, { retryable: true });
+    },
   });
 }
 
@@ -342,12 +351,39 @@ describe("accessibility of the shipped components (axe)", () => {
   it("keeps the unavailable authorize card accessible", async () => {
     const wrapper = mountUnderMain(AuthorizeDeviceCard, {
       service: asService({
-        capabilities: () => Promise.reject(new Error("probe failed")),
+        capabilities: () => Promise.resolve(loginCodeCapabilities({ enabled: false })),
       }),
     });
     await settle();
     expect(wrapper.text()).toContain("unavailable");
     expect(wrapper.get("button[type='submit']").attributes("disabled")).toBeDefined();
+    await expectNoAxeViolations();
+  });
+
+  it("keeps the retryable login card capability error accessible", async () => {
+    const wrapper = mountUnderMain(LoginWithCodeCard, {
+      service: failingCapabilityService(),
+    });
+    await settle();
+    expect(wrapper.text()).toContain("Something went wrong");
+    expect(wrapper.text()).not.toContain("Login with a code is unavailable");
+    expect(
+      wrapper.findAll("button").some((entry) => entry.text() === "Try again"),
+    ).toBe(true);
+    await expectNoAxeViolations();
+  });
+
+  it("keeps the retryable authorize card capability error accessible", async () => {
+    const wrapper = mountUnderMain(AuthorizeDeviceCard, {
+      service: failingCapabilityService(),
+    });
+    await settle();
+    const error = wrapper.get(".authorize-device-error");
+    expect(error.attributes("role")).toBe("alert");
+    expect(error.text().length).toBeGreaterThan(0);
+    expect(
+      wrapper.findAll("button").some((entry) => entry.text() === "Try again"),
+    ).toBe(true);
     await expectNoAxeViolations();
   });
 

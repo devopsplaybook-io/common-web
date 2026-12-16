@@ -120,6 +120,26 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "login-capabilities-error",
+    ready: ".login-with-code-button-primary",
+    pairs: [
+      {
+        id: "status",
+        label: "status text",
+        fg: ".login-with-code-status",
+        bg: null,
+        token: "text",
+      },
+      {
+        id: "primary",
+        label: "primary button label",
+        fg: ".login-with-code-button-primary",
+        bg: "self",
+        token: "onPrimary",
+      },
+    ],
+  },
+  {
     id: "authorize-entry",
     ready: ".authorize-device-form .authorize-device-button-primary:enabled",
     pairs: [
@@ -187,6 +207,27 @@ export const SCENARIOS: Scenario[] = [
         fg: ".authorize-device-form .authorize-device-button-primary",
         bg: "self",
         token: "onPrimary",
+      },
+    ],
+  },
+  {
+    id: "authorize-capabilities-error",
+    ready: ".authorize-device-error",
+    pairs: [
+      WARNING_PAIR,
+      {
+        id: "error",
+        label: "error text",
+        fg: ".authorize-device-error",
+        bg: null,
+        token: "danger",
+      },
+      {
+        id: "secondary",
+        label: "secondary button label",
+        fg: ".authorize-device-actions .authorize-device-button-secondary",
+        bg: null,
+        token: "text",
       },
     ],
   },

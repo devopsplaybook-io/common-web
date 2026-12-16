@@ -15,6 +15,20 @@
     <p v-else-if="unavailable" class="authorize-device-unavailable">
       {{ copy.unavailable }}
     </p>
+    <template v-else-if="capabilitiesError">
+      <p class="authorize-device-error" role="alert">
+        {{ capabilitiesErrorMessage }}
+      </p>
+      <div class="authorize-device-actions">
+        <button
+          type="button"
+          class="authorize-device-button authorize-device-button-secondary"
+          @click="loadCapabilities"
+        >
+          {{ copy.retry }}
+        </button>
+      </div>
+    </template>
 
     <form class="authorize-device-form" @submit.prevent="submitCode">
       <LoginCodeInput
@@ -135,6 +149,7 @@ interface AuthorizeDeviceCardLabels {
   approved: string;
   unavailable: string;
   preparing: string;
+  retry: string;
   invalidCode: string;
   alreadyUsed: string;
   rateLimited: string;
@@ -161,6 +176,7 @@ const DEFAULT_LABELS: AuthorizeDeviceCardLabels = {
   approved: "Sign-in approved",
   unavailable: "Login with a code is unavailable",
   preparing: "Checking availability…",
+  retry: "Try again",
   invalidCode: "That code is invalid or has expired. Check the code and try again.",
   alreadyUsed: "That code was already used. Ask the other device for a new code.",
   rateLimited: "Too many attempts. Wait a moment and try again.",
@@ -205,6 +221,7 @@ const variantClass = computed(() => `authorize-device-card--${props.variant}`);
 
 const capabilities = ref<LoginCodeCapabilities | null>(null);
 const loading = ref(true);
+const capabilitiesError = ref<LoginCodeError | null>(null);
 const stage = ref<"idle" | "previewing" | "preview" | "approving" | "approved">(
   "idle",
 );
@@ -226,7 +243,12 @@ const available = computed(
     capabilities.value.available,
 );
 
-const unavailable = computed(() => !loading.value && !available.value);
+const unavailable = computed(
+  () =>
+    !loading.value &&
+    capabilities.value !== null &&
+    (!capabilities.value.enabled || !capabilities.value.available),
+);
 
 const busy = computed(
   () => stage.value === "previewing" || stage.value === "approving",
@@ -251,6 +273,10 @@ const truncatedUserAgent = computed(() => {
   const value = previewResult.value?.userAgent ?? "";
   return value.length > 120 ? value.slice(0, 120) : value;
 });
+
+const capabilitiesErrorMessage = computed(() =>
+  capabilitiesError.value ? errorCopy(capabilitiesError.value.code) : null,
+);
 
 function normalizeCode(value: string): string {
   return value.toUpperCase().replace(/[\s-]/g, "");
@@ -400,33 +426,44 @@ function reset(): void {
 }
 
 watch(codeValue, () => {
+  codeError.value = null;
   if (!previewResult.value && stage.value !== "approved") return;
   abortActive();
   stage.value = "idle";
   previewResult.value = null;
-  codeError.value = null;
   formError.value = null;
   successMessage.value = null;
 });
 
-onMounted(async () => {
+async function loadCapabilities(): Promise<void> {
+  capabilitiesController?.abort();
   const controller = new AbortController();
   capabilitiesController = controller;
+  loading.value = true;
+  capabilitiesError.value = null;
   try {
     const result = await props.service.capabilities({
       signal: controller.signal,
     });
     if (capabilitiesController !== controller) return;
     capabilities.value = result;
-  } catch {
+  } catch (caught) {
     if (capabilitiesController !== controller) return;
     capabilities.value = null;
+    capabilitiesError.value =
+      caught instanceof LoginCodeError
+        ? caught
+        : new LoginCodeError("NETWORK", undefined, { retryable: true });
   } finally {
     if (capabilitiesController === controller) {
       capabilitiesController = null;
       loading.value = false;
     }
   }
+}
+
+onMounted(() => {
+  void loadCapabilities();
 });
 
 onUnmounted(() => {

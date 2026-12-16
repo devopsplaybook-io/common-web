@@ -13,6 +13,8 @@ const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36";
 
 export interface StubServiceOptions {
+  /** Makes `capabilities` fail, so the cards render their retryable error. */
+  capabilitiesFails?: boolean;
   /** Makes `create` fail, so `LoginWithCodeCard` renders its retry state. */
   createFails?: boolean;
   /** Makes `preview` fail with RATE_LIMITED, so the approver card shows an
@@ -33,17 +35,22 @@ export function createStubService(
     new Date(Date.now() + seconds * 1000).toISOString();
 
   const service = {
-    capabilities: async () => ({
-      enabled: true,
-      available: true,
-      codeLength: 8,
-      rotationSeconds: 30,
-      graceSeconds: 60,
-      ttlSeconds: 300,
-      pollIntervalMs: 3_600_000,
-      approveRequiresPassword: false,
-      serverTime: SERVER_TIME,
-    }),
+    capabilities: async () => {
+      if (options.capabilitiesFails) {
+        throw new LoginCodeError("NETWORK", undefined, { retryable: true });
+      }
+      return {
+        enabled: true,
+        available: true,
+        codeLength: 8,
+        rotationSeconds: 30,
+        graceSeconds: 60,
+        ttlSeconds: 300,
+        pollIntervalMs: 3_600_000,
+        approveRequiresPassword: false,
+        serverTime: SERVER_TIME,
+      };
+    },
     create: async () => {
       if (options.createFails) {
         throw new LoginCodeError("NETWORK", undefined, { retryable: true });

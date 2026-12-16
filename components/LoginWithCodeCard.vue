@@ -164,7 +164,6 @@ const copied = ref(false);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 const unavailable = computed(() => {
-  if (loginCode.error.value?.code === "LOGIN_CODE_UNAVAILABLE") return true;
   const capabilities = loginCode.capabilities.value;
   return (
     capabilities !== null && (!capabilities.enabled || !capabilities.available)

@@ -5,6 +5,33 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-16
+
+### Fixed
+
+- `useLoginCode()` now preserves the error code (`NETWORK`, `TIMEOUT`,
+  `HTTP_ERROR`, …) when the capability probe fails instead of reporting
+  `LOGIN_CODE_UNAVAILABLE`, so both `LoginWithCodeCard` and
+  `AuthorizeDeviceCard` show a retryable error with a retry action; the
+  unavailable state is reserved for `enabled === false` / `available === false`.
+- `LoginCodeInput` paste now replaces the current selection (or inserts at the
+  caret) before normalising instead of appending to the existing value.
+- `AuthorizeDeviceCard` clears a stale `codeError` whenever the code is edited,
+  including after a local length rejection or a failed preview.
+- `useLoginCode().cancel()` is now a no-op outside `creating`/`waiting`, matching
+  the documented contract.
+- Pause/resume polling no longer stalls when an aborted poll does not settle
+  immediately: pausing resets the active-poll flag and a stale poll cannot clear
+  a newer poll's flag.
+- `LoginCodeService` validates the documented `capabilities()` fields and the
+  `poll()` status payloads (timestamps, `serverTime`, optional `code`) and throws
+  `INVALID_RESPONSE` for malformed bodies.
+
+### Added
+
+- `AuthorizeDeviceCard` accepts a `retry` label (default `Try again`) and renders
+  a retry action when the capability probe fails.
+
 ## [0.20.0] - 2026-12-16
 
 ### Fixed
