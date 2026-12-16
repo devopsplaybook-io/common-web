@@ -9,10 +9,12 @@ on:
 permissions:
   contents: read
 
-# Stop-gap: repository-local equivalent of
-# devopsplaybook-io/common-utils/.github/workflows/reusable-npm-merge.yml@main.
-# Restore the shared `uses:` call once common-utils gates production
-# dependencies only. See CONTRIBUTING.md ("Dependency audit policy").
+# Repository-local copy of
+# devopsplaybook-io/common-utils/.github/workflows/reusable-npm-merge.yml@main,
+# kept for this package's extra `typecheck` gate. Like the shared workflow, it
+# gates production dependencies only (`npm audit --omit=dev --audit-level=high`)
+# and reports the full `npm audit` informationally. See CONTRIBUTING.md
+# ("Dependency audit policy").
 jobs:
   test-and-build:
     runs-on: ubuntu-latest

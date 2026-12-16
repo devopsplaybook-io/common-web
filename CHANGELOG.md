@@ -5,6 +5,29 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-16
+
+### Changed
+
+- Applied the non-breaking development-toolchain lockfile fixes from
+  `npm audit fix` (`terser` 5.51.2 → 5.51.4, `glob` 13.0.6 → 13.0.7). The
+  production dependency audit stays at 0 vulnerabilities; the remaining
+  dev-only advisories (`glob`, `minimatch` and `tar`) are listed with accurate
+  counts and paths in the `CONTRIBUTING.md` accepted-advisories table.
+- The `no-nuxt-autoimports` regression test now discovers and checks every
+  shipped source file under `components`, `composables`, `services` and
+  `stores`, and rejects dynamic imports and unknown bare specifiers in addition
+  to Nuxt-only identifiers.
+- Documentation now agrees on the shared-workflow audit behaviour: the shared
+  `common-utils` npm workflows and the repository-local copies gate production
+  dependencies only and report dev advisories informationally.
+- Documented that proactive session renewal (the 20 % remaining threshold) is
+  computed from `exp - iat` and therefore requires finite numeric `exp` and
+  `iat` claims with `exp > iat`; tokens without `iat` are not renewed in the
+  background and are cleared after expiry.
+- Backfilled the missing `CHANGELOG.md` entries for the dependency-only
+  releases 0.19.1 and 0.19.2, and noted the rule in `CONTRIBUTING.md`.
+
 ## [0.22.0] - 2026-12-16
 
 ### Fixed
@@ -82,6 +105,23 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Exported `LEGACY_TOKEN_KEYS` from `AuthService`.
+
+## [0.19.2] - 2026-12-11
+
+### Changed
+
+- Dependency update: `@playwright/test` ^1.65.2 → ^1.66.0, `@types/node`
+  ^26.6.11 → ^26.6.12, `jsdom` ^31.0.1 → ^31.1.0, `oxlint` ^1.96.0 → ^1.97.0,
+  `vite` ^8.4.1 → ^8.4.2 and `vue-tsc` ^3.3.14 → ^3.4.1. No public API change.
+
+## [0.19.1] - 2026-12-04
+
+### Changed
+
+- Dependency update: `axios` ^1.21.1 → ^1.22.0, `@playwright/test` ^1.65.1 →
+  ^1.65.2, `@vitejs/plugin-vue` ^6.0.11 → ^6.1.1, `nuxt` ^4.7.0 → ^4.7.1,
+  `oxlint` ^1.95.0 → ^1.96.0, `postcss` ^8.5.33 → ^8.5.34 and `vite` ^8.4.0 →
+  ^8.4.1. No public API change.
 
 ## [0.19.0] - 2026-12-01
 

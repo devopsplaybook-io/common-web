@@ -174,6 +174,11 @@ When an authenticated token has entered the final 20% of its lifetime,
 background. `getToken()` and `getAuthHeader()` return the still-valid current
 token immediately and the next call sees the renewed token, so a slow refresh
 endpoint never stalls a caller.
+The 20% window is computed from the token's own lifetime (`exp - iat`), so
+proactive renewal requires finite numeric `exp` and `iat` claims with
+`exp > iat`. Tokens carrying `exp` but no `iat` (or with `iat >= exp`) are
+never proactively renewed in the background; they stay valid until `exp` and
+are then cleared by `getToken()`.
 
 `getToken()` never rejects because of the stored or renewed token:
 
@@ -225,8 +230,11 @@ It checks the token immediately, on `visibilitychange` while the document is
 visible, on `focus`, and every five minutes (`SESSION_RENEWAL_CHECK_INTERVAL_MS`;
 override with `startSessionRenewal({ intervalMs })`). Each check delegates to
 `getToken()`, which renews through `POST /api/users/session/refresh` when 20 %
-or less of the lifetime remains. The threshold must stay below the token
-lifetime, otherwise it can never fire.
+or less of the lifetime remains. The threshold is computed from the token's own
+lifetime (`exp - iat`), so proactive renewal requires finite numeric `exp` and
+`iat` claims with `iat < exp`; the threshold must stay below the token
+lifetime, otherwise it can never fire. Tokens without `iat` are not renewed in
+the background and are cleared after `exp`.
 
 The helper is opt-in (nothing auto-starts it, and the layer registers no auth
 plugin), idempotent (a second call returns the same stop function), safe to
@@ -491,11 +499,13 @@ import { LoginCodeService } from "@devopsplaybook.io/common-web/services/LoginCo
 </script>
 ```
 
-The shipped files import only `vue`, `axios`, `./Config`, the login-code service
-and each other; a regression test fails if Nuxt auto-imports (`#imports`,
-`useRuntimeConfig`, `navigateTo`, …) creep in. The feature adds no runtime
-dependency: the service reuses the package's existing axios dependency (the
-theme-contract test adds `postcss` as a dev-only dependency).
+The regression test discovers every shipped source file under `components/`,
+`composables/`, `services/` and `stores/` and fails if any imports something
+other than the allowed plain modules (`vue`, `axios`, `jwt-decode`, `mitt`,
+`pinia`) or relative imports between shipped files, or if Nuxt auto-imports
+(`#imports`, `useRuntimeConfig`, `navigateTo`, …) creep in. The feature adds no
+runtime dependency: the service reuses the package's existing axios dependency
+(the theme-contract test adds `postcss` as a dev-only dependency).
 
 ### Theming and non-layer hosts
 
@@ -914,12 +924,15 @@ features, and major for breaking API or framework changes. The merge workflow
 publishes a new public npm version when the package version is not already
 published; bump `package.json` manually on the release PR.
 
-`PR Check` and `Main Build` run repository-local versions of the shared npm
-workflows so the audit gate can cover production dependencies only;
-development-toolchain advisories are reported but do not fail the build. See
+`PR Check` and `Main Build` run repository-local copies of the shared
+`common-utils` npm workflows. Both the shared workflows
+(`reusable-npm-pr.yml` and `reusable-npm-merge.yml`) and these local copies gate
+production dependencies only (`npm audit --omit=dev --audit-level=high`) and
+report development-toolchain advisories informationally without failing the
+build; the local copies add this package's `typecheck` gate and, on pull
+requests, the Playwright `theme-contrast` job. See
 [CONTRIBUTING.md](CONTRIBUTING.md#dependency-audit-policy) for the policy and
-the accepted development-only advisories. The local jobs are a stop-gap until
-the shared `common-utils` npm workflows adopt the same gate.
+the accepted development-only advisories.
 
 ### Packaging, types and side effects
 
