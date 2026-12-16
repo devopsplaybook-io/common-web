@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LoginCodeInput from "@devopsplaybook.io/common-web/components/LoginCodeInput.vue";
@@ -9,18 +9,27 @@ import type { LoginCodeService } from "@devopsplaybook.io/common-web/services/Lo
 
 const SOURCE_ROOT = process.env.COMMON_WEB_PACKED_DIR ?? process.cwd();
 
-const SHIPPED_FILES = [
-  "services/LoginCodeService.ts",
-  "composables/useLoginCode.ts",
-  "components/LoginCodeInput.vue",
-  "components/LoginWithCodeCard.vue",
-  "components/AuthorizeDeviceCard.vue",
-  "services/BuildVersionProbe.ts",
-  "services/AppUpdateService.ts",
-  "services/ServiceWorkerUpdate.ts",
-  "composables/useAppUpdate.ts",
-  "components/AppUpdateNotice.vue",
-];
+const SHIPPED_DIRECTORIES = ["components", "composables", "services", "stores"];
+
+function discoverShippedFiles(root: string): string[] {
+  const files: string[] = [];
+  const walk = (directory: string): void => {
+    for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+      const relativePath = posix.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        walk(relativePath);
+      } else if (entry.isFile() && /\.(?:ts|vue)$/.test(entry.name)) {
+        files.push(relativePath);
+      }
+    }
+  };
+  for (const directory of SHIPPED_DIRECTORIES) {
+    walk(directory);
+  }
+  return files.sort();
+}
+
+const SHIPPED_FILES = discoverShippedFiles(SOURCE_ROOT);
 
 // Identifiers only available through a Nuxt application context.
 const FORBIDDEN = [
@@ -39,14 +48,12 @@ const FORBIDDEN = [
   'from "#app"',
 ];
 
-const ALLOWED_IMPORTS = new Set([
+const ALLOWED_THIRD_PARTY_IMPORTS = new Set([
   "vue",
   "axios",
-  "./Config",
-  "../services/LoginCodeService",
-  "../services/AppUpdateService",
-  "../composables/useLoginCode",
-  "./LoginCodeInput.vue",
+  "jwt-decode",
+  "mitt",
+  "pinia",
 ]);
 
 function sourceOf(file: string): string {
@@ -54,9 +61,28 @@ function sourceOf(file: string): string {
 }
 
 function importedSpecifiers(source: string): string[] {
-  return [...source.matchAll(/import\s+(?:type\s+)?[\s\S]*?\sfrom\s+["']([^"']+)["']/g)]
-    .map((match) => match[1])
-    .filter((specifier): specifier is string => typeof specifier === "string");
+  const specifiers: string[] = [];
+  const patterns = [
+    /import\s+(?:type\s+)?[\s\S]*?\sfrom\s+["']([^"']+)["']/g,
+    /export\s+(?:type\s+)?[\s\S]*?\sfrom\s+["']([^"']+)["']/g,
+    /import\s+["']([^"']+)["']/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      specifiers.push(match[1]!);
+    }
+  }
+  return specifiers;
+}
+
+function resolvesToShippedFile(specifier: string, importer: string): boolean {
+  if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
+    return false;
+  }
+  const base = posix.normalize(posix.join(posix.dirname(importer), specifier));
+  return [`${base}`, `${base}.ts`, `${base}.vue`, `${base}/index.ts`].some(
+    (candidate) => SHIPPED_FILES.includes(candidate),
+  );
 }
 
 const wrappers: VueWrapper[] = [];
@@ -68,6 +94,16 @@ afterEach(() => {
 });
 
 describe("shipped sources do not depend on Nuxt", () => {
+  it("discovers every shipped source file", () => {
+    expect(SHIPPED_FILES.length).toBeGreaterThanOrEqual(28);
+    for (const directory of SHIPPED_DIRECTORIES) {
+      expect(
+        SHIPPED_FILES.some((file) => file.startsWith(`${directory}/`)),
+        `expected shipped files under ${directory}/`,
+      ).toBe(true);
+    }
+  });
+
   it("contains no Nuxt-only identifiers", () => {
     for (const file of SHIPPED_FILES) {
       const source = sourceOf(file);
@@ -81,10 +117,16 @@ describe("shipped sources do not depend on Nuxt", () => {
 
   it("only imports from the documented plain-Vue modules", () => {
     for (const file of SHIPPED_FILES) {
-      const specifiers = importedSpecifiers(sourceOf(file));
-      for (const specifier of specifiers) {
+      const source = sourceOf(file);
+      expect(source, `${file} must not use dynamic import() or require()`).not.toMatch(
+        /\b(?:import|require)\s*\(/,
+      );
+      for (const specifier of importedSpecifiers(source)) {
+        const allowed =
+          ALLOWED_THIRD_PARTY_IMPORTS.has(specifier) ||
+          resolvesToShippedFile(specifier, file);
         expect(
-          ALLOWED_IMPORTS.has(specifier),
+          allowed,
           `${file} imports ${specifier}`,
         ).toBe(true);
       }
