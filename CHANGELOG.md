@@ -5,6 +5,20 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.2] - 2026-12-24
+
+### Changed
+
+- Updated dependencies: `axios` 1.22.0 → 1.23.0, `@playwright/test` 1.66.0 →
+  1.66.1, `@vitejs/plugin-vue` 6.1.1 → 6.1.2, `vite` 8.4.4 → 8.4.6, `vue-tsc`
+  3.4.3 → 3.4.4 and `oxlint` 1.98.0 → 1.99.0.
+- `typescript` stays at 6.0.3: the 7.x major removes the legacy compiler API
+  entry point `typescript/lib/tsc`, which is what `nuxi typecheck` loads through
+  `vue-tsc`, so `npm run typecheck` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+  The forward migration (checker switch to a typescript-go based Vue checker, or
+  pinning the `@typescript/typescript6` compatibility package) is tracked
+  separately.
+
 ## [0.23.0] - 2026-12-16
 
 ### Changed
