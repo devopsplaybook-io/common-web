@@ -5,6 +5,20 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.3] - 2026-12-31
+
+### Changed
+
+- Updated dependencies: `vue-tsc` 3.4.4 → 3.4.5 and `oxlint` 1.99.0 → 1.100.0.
+- `typescript` stays at 6.0.3 (the 7.1.2 major is available): `nuxi typecheck`,
+  the typecheck gate of both workflows, loads the legacy compiler entry points
+  `typescript/lib/tsc` and `typescript/lib/quickstart` through `vue-tsc`, and the
+  `exports` map published with 7.x exposes none of them, so the gate fails with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. The `@volar/typescript` version that `vue-tsc`
+  3.4.5 installs also declares a `typescript: "<7"` peer dependency, and
+  vuejs/language-tools has no TypeScript 7 support until the new plugin
+  interface lands. The forward migration is tracked separately.
+
 ## [0.23.2] - 2026-12-24
 
 ### Changed
