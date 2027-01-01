@@ -567,7 +567,7 @@ describe("AppUpdateService", () => {
     expect(fetchLatest).toHaveBeenCalledTimes(5);
   });
 
-  it("does not throttle after a failed probe and resets the throttle on stop", async () => {
+  it("does not throttle after a rejecting probe and resets the throttle on stop", async () => {
     vi.useFakeTimers();
     const fetchLatest = vi
       .fn()
@@ -590,6 +590,30 @@ describe("AppUpdateService", () => {
     service.stop();
     await service.checkNow({ minIntervalMs: 5000 });
     expect(fetchLatest).toHaveBeenCalledTimes(3);
+  });
+
+  it("throttles probes after a null-resolving probe", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T10:00:00Z"));
+    for (const empty of [null, "", "   "]) {
+      const fetchLatest = vi
+        .fn()
+        .mockResolvedValueOnce(empty)
+        .mockResolvedValue("build-2");
+      const service = new AppUpdateService({
+        currentBuildId: "build-1",
+        fetchLatestBuildId: fetchLatest,
+      });
+
+      await service.checkNow({ minIntervalMs: 5000 });
+      await service.checkNow({ minIntervalMs: 5000 });
+      expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(Date.now() + 5000);
+      await service.checkNow({ minIntervalMs: 5000 });
+      expect(fetchLatest).toHaveBeenCalledTimes(2);
+      expect(service.updateAvailable).toBe(true);
+    }
   });
 });
 
@@ -678,7 +702,7 @@ describe("useAppUpdate composable", () => {
     wrapper.unmount();
   });
 
-  it("retries an event check right after a failed probe", async () => {
+  it("retries an event check right after a rejecting probe", async () => {
     vi.useFakeTimers();
     const fetchLatest = vi
       .fn()
@@ -697,6 +721,33 @@ describe("useAppUpdate composable", () => {
     expect(fetchLatest).toHaveBeenCalledTimes(1);
 
     window.dispatchEvent(new Event("online"));
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+
+    wrapper.unmount();
+  });
+
+  it("throttles event checks after a null-resolving probe", async () => {
+    vi.useFakeTimers();
+    const fetchLatest = vi.fn().mockResolvedValue(null);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { wrapper } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: fetchLatest,
+      autoStart: false,
+    });
+    await settle();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(APP_UPDATE_EVENT_MIN_INTERVAL_MS);
+    window.dispatchEvent(new Event("focus"));
     await settle();
     expect(fetchLatest).toHaveBeenCalledTimes(2);
 

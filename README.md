@@ -138,10 +138,14 @@ connectivity right after hydration. The default copy is the neutral
   `online` and on `focus`, and every `intervalMs` (default 5 minutes) while the
   tab is visible; event-triggered checks are coalesced with a short minimum
   interval (2 s, `APP_UPDATE_EVENT_MIN_INTERVAL_MS`) after a completed probe so
-  rapid `visibilitychange`/`focus`/`online` bursts run at most one probe, while
-  a failed probe does not suppress a later retry. `stop()` invalidates an
-  in-flight probe, so a late result can never raise `updateAvailable` or invoke
-  `onUpdateAvailable`; `reload()` awaits `beforeReload()` first (throwing from
+  rapid `visibilitychange`/`focus`/`online` bursts run at most one probe. A
+  probe that resolves `null` or a blank build id counts as completed and is
+  throttled the same way; this covers every failure reported by
+  `createBuildVersionProbe` (timeout, HTTP error, missing build id), which never
+  rejects. Only a custom `fetchLatestBuildId` that rejects bypasses the throttle
+  and allows an immediate retry. `stop()` invalidates an
+  in-flight probe, so a late result can never raise `updateAvailable` or update
+  `latestBuildId`; `reload()` awaits `beforeReload()` first (throwing from
   it vetoes the reload, which can then be retried later) and reloads exactly
   once. Manual `checkNow()` and the interval tick are not throttled.
   Mount it once per application (for example in the root layout): every call
@@ -151,9 +155,13 @@ connectivity right after hydration. The default copy is the neutral
   package deep imports: `BuildVersionProbe` (manifest probe with a sequential
   `/index.html` fallback, so a hanging server can hold one probe for up to
   `2 × timeoutMs`, 10 s per request by default), `AppUpdateService` (the
-  scheduler behind the composable, with `start()`, `stop()`,
+  scheduler behind the composable, constructed with `currentBuildId?`,
+  `fetchLatestBuildId`, `intervalMs?`, `isDocumentHidden?` and an optional
+  `onUpdateAvailable(latestBuildId)` callback, with `start()`, `stop()`,
   `checkNow({ minIntervalMs? })`, `dismiss()`, `updateAvailable` and
-  `latestBuildId`), and `ServiceWorkerUpdate` (`acceptServiceWorkerUpdate`,
+  `latestBuildId`; any resolved probe result, including `null`, records the
+  completed check for `minIntervalMs`, while a rejecting fetcher bypasses it),
+  and `ServiceWorkerUpdate` (`acceptServiceWorkerUpdate`,
   which posts `SKIP_WAITING`, arms its timeout before posting, waits for
   `controllerchange` and reloads once).
 - Services are available through package deep imports, for example
@@ -437,8 +445,9 @@ linked by `aria-describedby`.
 
 `<LoginWithCodeCard>` shows the created code with copy, refresh and expiry
 countdowns, a polite live status region and Cancel / Use password instead /
-Try again actions. Try again appears after an error, expiry or cancellation
-(including a retryable capability-probe failure) and starts a fresh request.
+Try again actions. Try again appears after any error (including a
+capability-probe failure), expiry or cancellation and starts a fresh request
+that re-probes capabilities.
 Props: `service`, `autoStart` (default `true`), `onSession`
 and `labels` (a `Partial` of the English defaults: `title`, `instructions`,
 `codeLabel`, `preparing`, `waiting`, `approved`, `expired`, `cancelled`, `error`,
@@ -552,12 +561,13 @@ prompt follows the host light/dark theme even when `assets/css/tokens.css` is
 not loaded.
 
 `AlertMessages` and `OfflineBanner` follow the same rule for their status
-colours: `--color-success`, `--color-warning`, `--color-error` and their
-`--color-on-*` labels are mapped onto internal `--alert-message-*` and
-`--offline-banner-*` variables with `light-dark()` fallbacks that mirror the
-layer's dark palette (brighter fills with dark labels). Its neutral fill and
-dismiss-hover overlay also have `light-dark()` fallbacks
-(`light-dark(#546e7a, #37474f)` and
+colours: `AlertMessages` maps `--color-success`, `--color-warning` and
+`--color-error` plus their `--color-on-*` labels onto internal
+`--alert-message-*` variables, and `OfflineBanner` maps `--color-warning` and
+`--color-on-warning` onto `--offline-banner-*`. All have `light-dark()`
+fallbacks that mirror the layer's dark palette (brighter fills with dark
+labels). `AlertMessages`' neutral fill and dismiss-hover overlay also have
+`light-dark()` fallbacks (`light-dark(#546e7a, #37474f)` and
 `light-dark(rgb(255 255 255 / 20%), rgb(0 0 0 / 20%))`). Status banners therefore
 keep AA contrast and follow the host light/dark theme in token-less hosts.
 
@@ -871,7 +881,8 @@ composables guard their browser-only access.
 - `useAppUpdate()` registers its listeners and starts polling only in
   `onMounted`; the server renders `updateAvailable: false` and schedules no
   timers. Event-triggered checks coalesce with a short minimum interval after a
-  completed probe, and `stop()` ignores late probe results.
+  completed probe (including a `null`/failed probe result; only a rejecting
+  fetcher bypasses it), and `stop()` ignores late probe results.
   `BuildVersionProbe` and `acceptServiceWorkerUpdate` guard their browser
   access, so they are safe to import on the server.
 - `useLoginCode()` loads capabilities and starts polling only in `onMounted`, so
