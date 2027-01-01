@@ -1,6 +1,7 @@
-import { defineComponent, h } from "vue";
+import { defineComponent, h, nextTick, shallowRef } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Config from "@devopsplaybook.io/common-web/services/Config";
 import { normalizeLoginCode } from "@devopsplaybook.io/common-web/composables/loginCode";
 import {
   LOGIN_CODE_MAX_POLL_FAILURES,
@@ -87,21 +88,28 @@ async function settle(turns = 24): Promise<void> {
 
 const wrappers: VueWrapper[] = [];
 
-function mountUse(
-  service: FakeService,
-  options: Omit<UseLoginCodeOptions, "service"> = {},
-): { wrapper: VueWrapper; api: UseLoginCodeResult } {
+function mountUseWith(options: UseLoginCodeOptions): {
+  wrapper: VueWrapper;
+  api: UseLoginCodeResult;
+} {
   let api!: UseLoginCodeResult;
   const wrapper = mount(
     defineComponent({
       setup() {
-        api = useLoginCode({ service: asService(service), ...options });
+        api = useLoginCode(options);
         return () => h("div");
       },
     }),
   );
   wrappers.push(wrapper);
   return { wrapper, api };
+}
+
+function mountUse(
+  service: FakeService,
+  options: Omit<UseLoginCodeOptions, "service"> = {},
+): { wrapper: VueWrapper; api: UseLoginCodeResult } {
+  return mountUseWith({ service: asService(service), ...options });
 }
 
 beforeEach(() => {
@@ -111,6 +119,7 @@ beforeEach(() => {
 
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  Config.reset();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -256,6 +265,56 @@ describe("useLoginCode capabilities", () => {
     await settle();
 
     expect(service.capabilities).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useLoginCode capabilities cache and service changes", () => {
+  it("re-fetches capabilities after Config.SERVER_URL changes", async () => {
+    const service = makeService();
+    const { api } = mountUse(service);
+    await settle();
+    expect(service.capabilities).toHaveBeenCalledTimes(1);
+
+    await api.start();
+    await settle();
+    expect(service.capabilities).toHaveBeenCalledTimes(1);
+    expect(api.status.value).toBe("waiting");
+
+    Config.set({ SERVER_URL: "https://api.example.com" });
+    await api.retry();
+    await settle();
+
+    expect(service.capabilities).toHaveBeenCalledTimes(2);
+    expect(api.status.value).toBe("waiting");
+  });
+
+  it("uses a replacement service and re-fetches its capabilities", async () => {
+    const first = makeService();
+    const second = makeService({
+      create: vi
+        .fn()
+        .mockResolvedValue(
+          created({ requestToken: "second-token", code: "ZXCVBNMQ" }),
+        ),
+    });
+    const active = shallowRef<LoginCodeService | undefined>(asService(first));
+    const { api } = mountUseWith({ service: active });
+    await settle();
+    await api.start();
+    await settle();
+    expect(api.code.value).toBe("BCDFGHJK");
+
+    active.value = asService(second);
+    await nextTick();
+    await settle();
+    expect(api.status.value).toBe("idle");
+
+    await api.start();
+    await settle();
+    expect(second.capabilities).toHaveBeenCalledTimes(1);
+    expect(second.create).toHaveBeenCalledTimes(1);
+    expect(api.status.value).toBe("waiting");
+    expect(api.code.value).toBe("ZXCVBNMQ");
   });
 });
 
@@ -861,6 +920,53 @@ describe("useLoginCode visibility and focus", () => {
 
     expect(service.poll).not.toHaveBeenCalled();
   });
+
+  it("does not tick while started hidden and resumes when visible", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    const service = makeService();
+    const { api } = mountUse(service);
+    await settle();
+    await api.start();
+    await settle();
+    expect(api.status.value).toBe("waiting");
+    expect(api.secondsUntilExpiry.value).toBe(300);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(api.secondsUntilExpiry.value).toBe(300);
+    expect(service.poll).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(service.poll).toHaveBeenCalledTimes(1);
+    expect(api.secondsUntilExpiry.value).toBe(290);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+  });
+
+  it("skips a scheduled poll while the document is hidden", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("visible");
+    const service = makeService({
+      poll: vi.fn().mockResolvedValue(pending()),
+    });
+    const { api } = mountUse(service);
+    await settle();
+    await api.start();
+    await settle();
+    expect(service.poll).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("hidden");
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(service.poll).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(service.poll).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("useLoginCode cancel, retry and lifecycle", () => {
@@ -920,6 +1026,33 @@ describe("useLoginCode cancel, retry and lifecycle", () => {
     expect(service.cancel).not.toHaveBeenCalled();
     expect(createSignal?.aborted).toBe(true);
     await starting;
+  });
+
+  it("aborts an in-flight capability probe when cancelled while creating", async () => {
+    let capabilitySignal: AbortSignal | undefined;
+    const service = makeService({
+      capabilities: vi
+        .fn()
+        .mockImplementation((options?: { signal?: AbortSignal }) => {
+          capabilitySignal = options?.signal;
+          return new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener("abort", () =>
+              reject(new LoginCodeError("ABORTED")),
+            );
+          });
+        }),
+    });
+    const { api } = mountUse(service);
+    await settle();
+    void api.start();
+    await settle();
+    expect(api.status.value).toBe("creating");
+
+    await api.cancel();
+    expect(api.status.value).toBe("cancelled");
+    expect(capabilitySignal?.aborted).toBe(true);
+    expect(service.create).not.toHaveBeenCalled();
+    expect(api.error.value).toBeNull();
   });
 
   it("cancels an idle composable without a server call", async () => {

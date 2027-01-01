@@ -602,6 +602,47 @@ describe("LoginWithCodeCard", () => {
       wrappers.pop();
     }
   });
+
+  it("re-initialises the flow when the service prop is replaced", async () => {
+    let firstPollSignal: AbortSignal | undefined;
+    const first = newDeviceService({
+      poll: vi
+        .fn()
+        .mockImplementation(
+          (_token: string, options?: { signal?: AbortSignal }) => {
+            firstPollSignal = options?.signal;
+            return new Promise(() => {});
+          },
+        ),
+    });
+    const second = newDeviceService({
+      create: vi
+        .fn()
+        .mockResolvedValue(
+          created({ requestToken: "second-token", code: "ZXCVBNMQ" }),
+        ),
+    });
+    const wrapper = mountComponent(LoginWithCodeCard, {
+      service: asService(first),
+      autoStart: true,
+    });
+    await settle();
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(first.poll).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("BCDF-GHJK");
+    expect(first.capabilities).toHaveBeenCalledTimes(1);
+
+    await wrapper.setProps({ service: asService(second) });
+    await settle();
+
+    expect(firstPollSignal?.aborted).toBe(true);
+    expect(first.poll).toHaveBeenCalledTimes(1);
+    expect(second.capabilities).toHaveBeenCalledTimes(1);
+    expect(second.create).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("ZXCV-BNMQ");
+    expect(wrapper.text()).not.toContain("BCDF-GHJK");
+  });
 });
 
 describe("AuthorizeDeviceCard", () => {
@@ -702,6 +743,54 @@ describe("AuthorizeDeviceCard", () => {
     }
   });
 
+  it("shows non-retryable capability errors without a retry action", async () => {
+    const cases = [
+      {
+        error: new LoginCodeError("UNAUTHENTICATED"),
+        copy: "Sign in again to approve this device.",
+      },
+      {
+        error: new LoginCodeError("FORBIDDEN"),
+        copy: "This session cannot approve a sign-in.",
+      },
+      {
+        error: new LoginCodeError("HTTP_ERROR", undefined, { status: 400 }),
+        copy: "The sign-in could not be approved. Try again.",
+      },
+      {
+        error: new LoginCodeError("INVALID_RESPONSE"),
+        copy: "The sign-in could not be approved. Try again.",
+      },
+    ];
+
+    for (const { error, copy } of cases) {
+      expect(error.retryable).toBe(false);
+      const service = authorizeService({
+        capabilities: vi.fn().mockRejectedValue(error),
+      });
+      const wrapper = mountComponent(AuthorizeDeviceCard, {
+        service: asService(service),
+      });
+      await settle();
+
+      expect(wrapper.text()).not.toContain("Login with a code is unavailable");
+      const alert = wrapper.get(".authorize-device-error");
+      expect(alert.attributes("role")).toBe("alert");
+      expect(alert.text()).toBe(copy);
+      expect(
+        wrapper.findAll("button").some((entry) => entry.text() === "Try again"),
+      ).toBe(false);
+      expect(
+        wrapper.get("input[type='text']").attributes("disabled"),
+      ).toBeDefined();
+      expect(
+        wrapper.get("button[type='submit']").attributes("disabled"),
+      ).toBeDefined();
+      wrapper.unmount();
+      wrappers.pop();
+    }
+  });
+
   it("previews a code and shows the device details", async () => {
     const service = authorizeService();
     const wrapper = await authorizeWithPreview(service);
@@ -774,6 +863,25 @@ describe("AuthorizeDeviceCard", () => {
       "Sign-in approved",
     );
     expect(wrapper.emitted("approved")).toEqual([[APPROVAL]]);
+  });
+
+  it("disables the approve button after a successful approval", async () => {
+    const service = authorizeService();
+    const wrapper = await authorizeWithPreview(service);
+
+    expect(
+      buttonWithText(wrapper, "Approve sign-in").attributes("disabled"),
+    ).toBeUndefined();
+    await buttonWithText(wrapper, "Approve sign-in").trigger("click");
+    await settle();
+    expect(service.approve).toHaveBeenCalledTimes(1);
+    expect(
+      buttonWithText(wrapper, "Approve sign-in").attributes("disabled"),
+    ).toBeDefined();
+
+    await buttonWithText(wrapper, "Approve sign-in").trigger("click");
+    await settle();
+    expect(service.approve).toHaveBeenCalledTimes(1);
   });
 
   it("approves with a password and clears it afterwards", async () => {

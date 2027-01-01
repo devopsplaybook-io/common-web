@@ -198,8 +198,14 @@ export class AuthService {
   }
 
   private static storage(): Storage | null {
+    // Require a browser document before touching storage: Node 22+ can expose a
+    // global `localStorage` (--experimental-webstorage, Node 25/26
+    // --localstorage-file) that must never be shared across SSR requests.
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return null;
+    }
     try {
-      return typeof localStorage === "undefined" ? null : localStorage;
+      return window.localStorage;
     } catch {
       // Reading the localStorage property itself throws SecurityError when
       // storage is blocked (sandboxed iframe, privacy mode).
@@ -307,7 +313,7 @@ export class AuthService {
   private static async requestTokenRenewal(
     token: string,
   ): Promise<string | null> {
-    for (let attempt = 1; attempt <= RENEWAL_MAX_ATTEMPTS; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       try {
         const config = await Config.get();
         const renewedToken = await AuthService.requestRenewedToken(
@@ -330,15 +336,16 @@ export class AuthService {
           return null;
         }
 
-        if (!renewalError.retryable || attempt === RENEWAL_MAX_ATTEMPTS) {
+        if (
+          !renewalError.retryable ||
+          attempt >= RENEWAL_MAX_ATTEMPTS
+        ) {
           return AuthService.handleRenewalFailure(token, renewalError.reason);
         }
 
         await Timeout.wait(RENEWAL_RETRY_DELAY_MS);
       }
     }
-
-    return AuthService.handleRenewalFailure(token, "network");
   }
 
   private static async requestRenewedToken(

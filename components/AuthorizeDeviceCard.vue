@@ -19,7 +19,7 @@
       <p class="authorize-device-error" role="alert">
         {{ capabilitiesErrorMessage }}
       </p>
-      <div class="authorize-device-actions">
+      <div v-if="capabilitiesError.retryable" class="authorize-device-actions">
         <button
           type="button"
           class="authorize-device-button authorize-device-button-secondary"
@@ -103,7 +103,7 @@
         <button
           type="button"
           class="authorize-device-button authorize-device-button-primary"
-          :disabled="busy || !available"
+          :disabled="formDisabled"
           @click="approve"
         >
           {{ copy.approve }}

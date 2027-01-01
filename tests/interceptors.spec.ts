@@ -240,13 +240,13 @@ describe("axios auth interceptors", () => {
   });
 
   it.each([
-    ["missing window", undefined],
     ["null page origin", { location: { origin: "null" } }],
     ["invalid page origin", { location: { origin: "not a url" } }],
   ])(
     "fails closed for relative targets with %s but keeps absolute allowed targets",
     async (_label, fakeWindow) => {
-      vi.stubGlobal("window", fakeWindow);
+      const storage = window.localStorage;
+      vi.stubGlobal("window", { ...fakeWindow, localStorage: storage });
       Config.set({ SERVER_URL: "https://api.example.com" });
       const token = validToken();
       await AuthService.saveToken(token);
@@ -268,6 +268,28 @@ describe("axios auth interceptors", () => {
       expect(seen[2]?.headers.get("Authorization")).toBe(`Bearer ${token}`);
     },
   );
+
+  it("attaches no token when window is missing", async () => {
+    vi.stubGlobal("window", undefined);
+    Config.set({ SERVER_URL: "https://api.example.com" });
+    await AuthService.saveToken(validToken());
+    const seen: InternalAxiosRequestConfig[] = [];
+    const instance = recordingInstance(
+      (config) => {
+        seen.push(config);
+      },
+      { allowedOrigins: ["https://analytics.example.com"] },
+    );
+
+    await instance.get("/api/resources");
+    await instance.get("https://api.example.com/collect");
+    await instance.get("https://analytics.example.com/collect");
+
+    expect(seen).toHaveLength(3);
+    for (const config of seen) {
+      expect(config.headers.get("Authorization")).toBeUndefined();
+    }
+  });
 
   it("attaches the token to an absolute SERVER_URL origin only", async () => {
     Config.set({ SERVER_URL: "https://api.example.com" });
