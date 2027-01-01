@@ -30,8 +30,8 @@ surface only in a consuming application's build.
 
 Three quality gates run with `npm test`:
 
-- **Coverage thresholds** are enforced in `vitest.config.ts` (statements 95%,
-  branches 88%, functions 99%, lines 97%) over the composables, services and
+- **Coverage thresholds** are enforced in `vitest.config.ts` (statements 98%,
+  branches 94%, functions 99%, lines 99%) over the composables, services and
   stores shipped in the tarball. Raise the bar when coverage improves; lower it
   only with an explanation in the PR.
 - **Accessibility**: `tests/accessibility.spec.ts` runs axe-core against every
@@ -91,6 +91,12 @@ their own Nuxt, so the Nuxt build/test toolchain in `devDependencies` is never
 shipped or executed inside a consuming application. A vulnerability that exists
 only in that toolchain is a build-environment risk, not a runtime risk for
 consumers.
+
+Refresh this table with every dependency update and release. No
+Dependabot/Renovate configuration is committed: the `PR Check` `version-check`
+job requires every pull request to raise the `package.json` version, so
+automated dependency pull requests would fail until a bot bumps the version or
+the job exempts them.
 
 Accepted development-only advisories (2027-01-01, from `npm audit --json`
 against `package-lock.json`):

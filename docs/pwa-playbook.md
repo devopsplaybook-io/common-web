@@ -1,8 +1,8 @@
 # PWA app-update playbook
 
 The portfolio standard for detecting a new deployment and prompting the user
-to update, shared by every `@devopsplaybook.io/common-web` `^0.16.0`
-application.
+to update, shared by every `@devopsplaybook.io/common-web` application (the
+toolkit has shipped since `0.16.0`).
 
 ## Purpose and scope
 
@@ -127,9 +127,14 @@ worker implementation is out of scope.
 5. Register the service worker with `updateViaCache: "none"` so the `sw.js`
    fetch itself is not served from the HTTP cache.
 
-`AppUpdateService`, `useAppUpdate` and `BuildVersionProbe` already implement
-steps 2, 3 and 4 (the probe uses `cache: "no-store"` with a timeout and no
-polling of hidden tabs).
+`AppUpdateService`, `useAppUpdate` and `BuildVersionProbe` implement steps 2
+and 3 (the probe uses `cache: "no-store"` with a timeout and the
+`/index.html` fallback; `AppUpdateService` checks on load, when the tab is
+visible, `online` and on `focus`, plus its interval, and never polls hidden
+tabs). They do not touch service-worker registrations: step 4
+(`registration.update()`) is wired by the consuming application — see recipes
+(b) and (c) — as is step 5, where the application registers its worker with
+`updateViaCache: "none"`.
 
 ## Protecting user work
 
@@ -364,7 +369,8 @@ when there is nothing to flush, otherwise the offline queue is skipped.
 
 ## Adoption checklist
 
-1. Bump the dependency to `^0.16.0`.
+1. Bump the dependency to `^0.27.0` (the current release; the toolkit has
+   shipped since `0.16.0`).
 2. Pick the recipe for your service worker (a, b or c).
 3. If the app uses `registerType: "autoUpdate"`, switch it to `"prompt"`.
 4. Add the cache headers from the matrix (shell, `sw.js`, `/_nuxt/builds/*`).

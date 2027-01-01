@@ -5,6 +5,29 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2027-01-01
+
+### Changed
+
+- Aligned the app-update documentation with the shipped behaviour: a probe
+  result of `null` (including `createBuildVersionProbe` failures) sets the
+  event-check throttle like any completed probe, and only a rejecting fetcher
+  bypasses it; `onUpdateAvailable` is documented as an `AppUpdateService`
+  constructor callback rather than a `useAppUpdate` option.
+- Corrected the PWA playbook: `AppUpdateService`, `useAppUpdate` and
+  `BuildVersionProbe` implement update-lifecycle steps 2 and 3, while step 4
+  (`registration.update()`) and step 5 are wired by consumers via the recipes;
+  updated the stale `^0.16.0` references to the current release.
+- Updated `CONTRIBUTING.md` coverage thresholds to match `vitest.config.ts`
+  (98/94/99/99), clarified the `LoginWithCodeCard` retry wording, named which
+  status colours belong to `AlertMessages` and `OfflineBanner`, and noted the
+  dependency-audit maintenance policy.
+
+### Added
+
+- Tests asserting that the event-check throttle applies after a `null`-resolving
+  probe at both the service and composable level.
+
 ## [0.26.0] - 2027-01-01
 
 ### Added
