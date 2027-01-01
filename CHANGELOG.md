@@ -5,6 +5,24 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2027-01-01
+
+### Changed
+
+- Hardened the `PR Check` beta-publish workflow: the PR-controlled `package.json`
+  version is validated against a strict semver pattern and passed through `env:` /
+  delimited `GITHUB_OUTPUT` instead of expression interpolation in `run:` and
+  `github-script`; workflow permissions are scoped per job; `publish-beta` is
+  skipped for fork PRs; both workflows declare `concurrency`; and beta and release
+  publishes use npm provenance.
+- Applied non-breaking `npm audit fix` lockfile updates (`node-forge` 1.4.4 →
+  1.7.0, `js-beautify` 2.0.3 → 2.1.0, `glob` 13.0.7 → 15.0.21, `editorconfig`
+  3.0.2 → 4.0.3, `@vercel/nft` 1.11.18 → 1.11.23, nested `glob` 14.0.7 → 14.0.9
+  and `minimatch` 11.0.10 → 11.0.33, plus related toolchain packages). The
+  production dependency audit stays at zero vulnerabilities; the remaining
+  development-only advisories (12 entries: 11 moderate, 1 high) are documented
+  with updated paths and dates in `CONTRIBUTING.md`.
+
 ## [0.23.3] - 2026-12-31
 
 ### Changed
