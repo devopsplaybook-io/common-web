@@ -71,7 +71,9 @@ async function fetchText(
 /**
  * Build a function that resolves the latest deployed build id. It reads the
  * Nuxt build manifest first and falls back to the shell HTML only when the
- * manifest is unavailable. The returned function never rejects.
+ * manifest is unavailable, sequentially: a hanging server can hold a probe for
+ * up to `2 × timeoutMs` (10 s per request by default). The returned function
+ * never rejects.
  */
 export function createBuildVersionProbe(
   options: BuildVersionProbeOptions = {},

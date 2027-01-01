@@ -54,13 +54,14 @@ export function acceptServiceWorkerUpdate(
     }
 
     try {
+      // Arm the timeout before activating: a synchronous `controllerchange`
+      // from `postMessage` must find and clear it rather than leave it dangling.
+      timeout = setTimeout(finish, timeoutMs);
       container.addEventListener("controllerchange", onControllerChange);
       waiting.postMessage(options.message ?? DEFAULT_SKIP_WAITING_MESSAGE);
     } catch {
       finish();
       return;
     }
-
-    timeout = setTimeout(finish, timeoutMs);
   });
 }

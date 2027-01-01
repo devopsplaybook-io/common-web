@@ -906,6 +906,25 @@ describe("useAppUpdate composable", () => {
     wrapper.unmount();
   });
 
+  it("clears the cached reload when the reload implementation throws", async () => {
+    const reload = vi.fn(() => {
+      throw new Error("reload blocked");
+    });
+    const { wrapper, api } = mountProbe({
+      currentBuildId: "build-1",
+      fetchLatestBuildId: () => Promise.resolve("build-2"),
+      autoStart: false,
+      reload,
+    });
+
+    await expect(api.reload()).rejects.toThrow("reload blocked");
+    await settle();
+    await expect(api.reload()).rejects.toThrow("reload blocked");
+    expect(reload).toHaveBeenCalledTimes(2);
+
+    wrapper.unmount();
+  });
+
   it("uses window.location.reload by default", async () => {
     const reload = vi.fn();
     const { wrapper, api } = mountProbe({
@@ -1052,6 +1071,31 @@ describe("acceptServiceWorkerUpdate", () => {
     await vi.advanceTimersByTimeAsync(SW_UPDATE_TIMEOUT_MS);
     await pending;
 
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears its timeout when controllerchange fires synchronously during postMessage", async () => {
+    vi.useFakeTimers();
+    let listener: (() => void) | undefined;
+    const container = {
+      addEventListener: vi.fn((_type: string, next: () => void) => {
+        listener = next;
+      }),
+      removeEventListener: vi.fn(),
+    };
+    installServiceWorker(container);
+    const reload = vi.fn();
+    const postMessage = vi.fn(() => listener?.());
+
+    await acceptServiceWorkerUpdate({
+      registration: fakeRegistration({ postMessage }),
+      reload,
+    });
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(SW_UPDATE_TIMEOUT_MS);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 

@@ -32,6 +32,26 @@ const CREATED = {
   serverTime: SERVER_TIME,
 };
 
+const PREVIEW = {
+  deviceLabel: "Chrome on macOS",
+  userAgent: "Mozilla/5.0",
+  createdAt: "2026-11-25T12:00:00.000Z",
+  expiresAt: "2026-11-25T12:05:00.000Z",
+  userName: "Ada Lovelace",
+  serverTime: SERVER_TIME,
+};
+
+const APPROVAL = {
+  approved: true,
+  expiresAt: "2026-11-25T18:00:00.000Z",
+  serverTime: SERVER_TIME,
+};
+
+const CANCELLATION = {
+  status: "cancelled",
+  serverTime: SERVER_TIME,
+};
+
 interface HttpCall {
   method: "get" | "post";
   url: string;
@@ -39,7 +59,25 @@ interface HttpCall {
   config?: LoginCodeHttpConfig;
 }
 
-function recordingHttp(respond: (call: HttpCall) => unknown = () => ({})): {
+function validResponse(call: HttpCall): unknown {
+  if (call.method === "get") return CAPABILITIES;
+  if (call.url.endsWith("/preview")) return PREVIEW;
+  if (call.url.endsWith("/approve")) return APPROVAL;
+  if (call.url.endsWith("/cancel")) return CANCELLATION;
+  if (call.url.endsWith("/poll")) {
+    return {
+      status: "pending",
+      codeExpiresAt: "2026-11-25T12:00:30.000Z",
+      expiresAt: "2026-11-25T12:05:00.000Z",
+      serverTime: SERVER_TIME,
+    };
+  }
+  return CREATED;
+}
+
+function recordingHttp(
+  respond: (call: HttpCall) => unknown = validResponse,
+): {
   http: LoginCodeHttpClient;
   calls: HttpCall[];
 } {
@@ -129,6 +167,36 @@ describe("LoginCodeService base URL", () => {
     ]);
   });
 
+  it("follows Config.SERVER_URL changes while an explicit baseUrl stays fixed", async () => {
+    const defaultCalls = recordingHttp(() => CREATED);
+    const service = new LoginCodeService({ http: defaultCalls.http });
+
+    await service.create();
+    await service.create();
+    Config.set({ SERVER_URL: "https://api.example.com/" });
+    await service.create();
+
+    expect(defaultCalls.calls.map((call) => call.url)).toEqual([
+      "/api/users/login-codes/",
+      "/api/users/login-codes/",
+      "https://api.example.com/users/login-codes/",
+    ]);
+
+    const explicit = recordingHttp(() => CREATED);
+    const explicitService = new LoginCodeService({
+      http: explicit.http,
+      baseUrl: "/custom",
+    });
+    await explicitService.create();
+    Config.set({ SERVER_URL: "https://other.example.com" });
+    await explicitService.create();
+
+    expect(explicit.calls.map((call) => call.url)).toEqual([
+      "/custom/",
+      "/custom/",
+    ]);
+  });
+
   it("posts the create request to the prefix with a trailing slash", async () => {
     const { http, calls } = recordingHttp(() => CREATED);
     const service = new LoginCodeService({ http, baseUrl: "/api/login-codes" });
@@ -170,18 +238,22 @@ describe("LoginCodeService requests", () => {
   });
 
   it("previews, approves and cancels with the documented bodies", async () => {
-    const { http, calls } = recordingHttp(() => ({}));
+    const { http, calls } = recordingHttp();
     const service = new LoginCodeService({
       http,
       baseUrl: "/lc",
       getAuthHeader: () => ({ Authorization: "Bearer session" }),
     });
 
-    await service.preview("BCDFGHJK");
-    await service.approve({ code: "BCDFGHJK" });
-    await service.approve({ code: "BCDFGHJK", password: "secret" });
-    await service.approve({ code: "BCDFGHJK", password: "" });
-    await service.cancel("token-1");
+    await expect(service.preview("BCDFGHJK")).resolves.toEqual(PREVIEW);
+    await expect(service.approve({ code: "BCDFGHJK" })).resolves.toEqual(APPROVAL);
+    await expect(
+      service.approve({ code: "BCDFGHJK", password: "secret" }),
+    ).resolves.toEqual(APPROVAL);
+    await expect(
+      service.approve({ code: "BCDFGHJK", password: "" }),
+    ).resolves.toEqual(APPROVAL);
+    await expect(service.cancel("token-1")).resolves.toEqual(CANCELLATION);
 
     expect(calls.map((call) => [call.url, call.body])).toEqual([
       ["/lc/preview", { code: "BCDFGHJK" }],
@@ -193,7 +265,7 @@ describe("LoginCodeService requests", () => {
   });
 
   it("forwards the injected signal, timeout and headers", async () => {
-    const { http, calls } = recordingHttp(() => ({}));
+    const { http, calls } = recordingHttp();
     const service = new LoginCodeService({
       http,
       baseUrl: "/lc",
@@ -212,7 +284,7 @@ describe("LoginCodeService requests", () => {
   });
 
   it("accepts the AuthService { headers } shape", async () => {
-    const { http, calls } = recordingHttp(() => ({}));
+    const { http, calls } = recordingHttp();
     const service = new LoginCodeService({
       http,
       baseUrl: "/lc",
@@ -229,7 +301,7 @@ describe("LoginCodeService requests", () => {
   });
 
   it("sends no header when the provider is absent or empty", async () => {
-    const { http, calls } = recordingHttp(() => ({}));
+    const { http, calls } = recordingHttp();
 
     await new LoginCodeService({ http, baseUrl: "/lc" }).preview("BCDFGHJK");
     await new LoginCodeService({
@@ -243,7 +315,7 @@ describe("LoginCodeService requests", () => {
   });
 
   it("maps a rejecting auth provider to UNAUTHENTICATED", async () => {
-    const { http, calls } = recordingHttp(() => ({}));
+    const { http, calls } = recordingHttp();
     const service = new LoginCodeService({
       http,
       baseUrl: "/lc",
@@ -263,7 +335,9 @@ describe("LoginCodeService requests", () => {
     const get = vi
       .spyOn(axios, "get")
       .mockResolvedValue({ data: CAPABILITIES } as never);
-    const post = vi.spyOn(axios, "post").mockResolvedValue({ data: {} } as never);
+    const post = vi
+      .spyOn(axios, "post")
+      .mockResolvedValue({ data: CANCELLATION } as never);
 
     const service = createLoginCodeService({ baseUrl: "/lc" });
     expect(service).toBeInstanceOf(LoginCodeService);
@@ -284,7 +358,7 @@ describe("LoginCodeService requests", () => {
   });
 
   it("falls back to the default timeout for invalid values", async () => {
-    const { http, calls } = recordingHttp(() => ({}));
+    const { http, calls } = recordingHttp();
 
     await new LoginCodeService({ http, baseUrl: "/lc", timeoutMs: 0 }).cancel("t");
     await new LoginCodeService({
@@ -394,12 +468,84 @@ describe("LoginCodeService responses", () => {
       { ...CREATED, code: undefined },
       { ...CREATED, codeExpiresAt: null },
       { ...CREATED, expiresAt: 12 },
+      { ...CREATED, serverTime: undefined },
+      { ...CREATED, serverTime: 123 },
     ];
 
     for (const response of invalid) {
       const { http } = recordingHttp(() => response);
       await expect(
         new LoginCodeService({ http, baseUrl: "/lc" }).create(),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+
+  it("rejects a create response without serverTime", async () => {
+    const { requestToken, code, codeExpiresAt, expiresAt } = CREATED;
+    const { http } = recordingHttp(() => ({
+      requestToken,
+      code,
+      codeExpiresAt,
+      expiresAt,
+    }));
+
+    await expect(
+      new LoginCodeService({ http, baseUrl: "/lc" }).create(),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
+  it("validates the preview payload fields", async () => {
+    const invalid = [
+      { ...PREVIEW, deviceLabel: undefined },
+      { ...PREVIEW, deviceLabel: 1 },
+      { ...PREVIEW, userAgent: null },
+      { ...PREVIEW, createdAt: 5 },
+      { ...PREVIEW, expiresAt: undefined },
+      { ...PREVIEW, userName: {} },
+      { ...PREVIEW, serverTime: 12 },
+    ];
+
+    for (const response of invalid) {
+      const { http } = recordingHttp(() => response);
+      await expect(
+        new LoginCodeService({ http, baseUrl: "/lc" }).preview("BCDFGHJK"),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+
+  it("validates the approval payload fields", async () => {
+    const invalid = [
+      { ...APPROVAL, approved: false },
+      { ...APPROVAL, approved: "true" },
+      { ...APPROVAL, approved: undefined },
+      { ...APPROVAL, expiresAt: undefined },
+      { ...APPROVAL, expiresAt: 5 },
+      { ...APPROVAL, serverTime: undefined },
+      { ...APPROVAL, serverTime: 5 },
+    ];
+
+    for (const response of invalid) {
+      const { http } = recordingHttp(() => response);
+      await expect(
+        new LoginCodeService({ http, baseUrl: "/lc" }).approve({
+          code: "BCDFGHJK",
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+
+  it("validates the cancellation payload fields", async () => {
+    const invalid = [
+      { ...CANCELLATION, status: "approved" },
+      { ...CANCELLATION, status: undefined },
+      { ...CANCELLATION, serverTime: undefined },
+      { ...CANCELLATION, serverTime: 12 },
+    ];
+
+    for (const response of invalid) {
+      const { http } = recordingHttp(() => response);
+      await expect(
+        new LoginCodeService({ http, baseUrl: "/lc" }).cancel("token-1"),
       ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
     }
   });

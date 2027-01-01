@@ -31,10 +31,10 @@ export default defineConfig({
         : ["composables/*.ts", "services/*.ts", "stores/*.ts"],
       reporter: ["text", "json", "clover"],
       thresholds: {
-        statements: 95,
-        branches: 88,
+        statements: 98,
+        branches: 94,
         functions: 99,
-        lines: 97,
+        lines: 99,
       },
     },
   },

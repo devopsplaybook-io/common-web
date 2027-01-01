@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus, EventTypes, handleError } from "@devopsplaybook.io/common-web/composables/EventBus";
 import { useAppHeight } from "@devopsplaybook.io/common-web/composables/useAppHeight";
+import { useOfflineStatus } from "@devopsplaybook.io/common-web/composables/useOfflineStatus";
 import { THEME_INIT_SCRIPT, THEME_KEY } from "@devopsplaybook.io/common-web/composables/theme";
 import { useTheme } from "@devopsplaybook.io/common-web/composables/useTheme";
 import {
@@ -611,7 +612,70 @@ describe("composables and event utilities", () => {
   });
 });
 
+describe("useOfflineStatus", () => {
+  function setNavigatorOnline(online: boolean): void {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: online,
+    });
+  }
+
+  it("reads navigator.onLine after mount and follows online/offline events", () => {
+    try {
+      setNavigatorOnline(false);
+      const { result, wrapper } = mountComposable(() => useOfflineStatus());
+      expect(result.isOnline.value).toBe(false);
+
+      setNavigatorOnline(true);
+      window.dispatchEvent(new Event("online"));
+      expect(result.isOnline.value).toBe(true);
+
+      setNavigatorOnline(false);
+      window.dispatchEvent(new Event("offline"));
+      expect(result.isOnline.value).toBe(false);
+
+      wrapper.unmount();
+      setNavigatorOnline(true);
+      window.dispatchEvent(new Event("online"));
+      expect(result.isOnline.value).toBe(false);
+    } finally {
+      setNavigatorOnline(true);
+    }
+  });
+
+  it("stays online when navigator is unavailable", () => {
+    vi.stubGlobal("navigator", undefined);
+    try {
+      const { result, wrapper } = mountComposable(() => useOfflineStatus());
+      expect(result.isOnline.value).toBe(true);
+      window.dispatchEvent(new Event("offline"));
+      expect(result.isOnline.value).toBe(true);
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("authentication store reactivity", () => {
+  it("ignores storage events for unrelated keys", async () => {
+    setActivePinia(createPinia());
+    const authentication = AuthenticationStore();
+    const listener = vi.fn();
+    EventBus.on(EventTypes.AUTH_UPDATED, listener);
+
+    localStorage.setItem(AUTH_TOKEN_KEY, validToken());
+    window.dispatchEvent(new StorageEvent("storage", { key: "unrelated-key" }));
+    await flushPromises();
+    expect(listener).not.toHaveBeenCalled();
+    expect(authentication.isAuthenticated).toBe(false);
+
+    window.dispatchEvent(new StorageEvent("storage", { key: AUTH_TOKEN_KEY }));
+    await flushPromises();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(authentication.isAuthenticated).toBe(true);
+  });
+
   it("refreshes on token save and removal without an explicit call", async () => {
     setActivePinia(createPinia());
     const authentication = AuthenticationStore();

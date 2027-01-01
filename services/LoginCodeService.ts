@@ -289,7 +289,7 @@ export class LoginCodeService {
 
   private readonly timeout: number;
 
-  private resolvedBaseUrl: string | null = null;
+  private prefixCache: { source: string; prefix: string } | null = null;
 
   constructor(options: LoginCodeServiceOptions = {}) {
     this.explicitBaseUrl = options.baseUrl;
@@ -335,7 +335,8 @@ export class LoginCodeService {
       typeof data.requestToken !== "string" ||
       typeof data.code !== "string" ||
       typeof data.codeExpiresAt !== "string" ||
-      typeof data.expiresAt !== "string"
+      typeof data.expiresAt !== "string" ||
+      typeof data.serverTime !== "string"
     ) {
       throw invalidResponse();
     }
@@ -405,7 +406,17 @@ export class LoginCodeService {
       options.signal,
       await this.resolveAuthHeaders(),
     );
-    if (!isRecord(data)) throw invalidResponse();
+    if (
+      !isRecord(data) ||
+      !isString(data.deviceLabel) ||
+      !isString(data.userAgent) ||
+      !isString(data.createdAt) ||
+      !isString(data.expiresAt) ||
+      !isString(data.userName) ||
+      !isString(data.serverTime)
+    ) {
+      throw invalidResponse();
+    }
     return data as unknown as LoginCodePreview;
   }
 
@@ -424,7 +435,14 @@ export class LoginCodeService {
       options.signal,
       await this.resolveAuthHeaders(),
     );
-    if (!isRecord(data)) throw invalidResponse();
+    if (
+      !isRecord(data) ||
+      data.approved !== true ||
+      !isString(data.expiresAt) ||
+      !isString(data.serverTime)
+    ) {
+      throw invalidResponse();
+    }
     return data as unknown as LoginCodeApproval;
   }
 
@@ -438,7 +456,13 @@ export class LoginCodeService {
       { requestToken },
       options.signal,
     );
-    if (!isRecord(data)) throw invalidResponse();
+    if (
+      !isRecord(data) ||
+      data.status !== "cancelled" ||
+      !isString(data.serverTime)
+    ) {
+      throw invalidResponse();
+    }
     return data as unknown as LoginCodeCancellation;
   }
 
@@ -458,18 +482,22 @@ export class LoginCodeService {
     return provided as Record<string, string>;
   }
 
-  private async prefix(): Promise<string> {
-    if (this.resolvedBaseUrl !== null) return this.resolvedBaseUrl;
+  private prefix(): string {
+    const source =
+      this.explicitBaseUrl !== undefined
+        ? this.explicitBaseUrl
+        : Config.snapshot().SERVER_URL;
+    if (this.prefixCache?.source === source) return this.prefixCache.prefix;
 
-    let prefix: string;
-    if (this.explicitBaseUrl !== undefined) {
-      prefix = this.explicitBaseUrl;
-    } else {
-      const config = await Config.get();
-      prefix = `${config.SERVER_URL}/users/login-codes`;
-    }
-    this.resolvedBaseUrl = prefix.trim().replace(/\/+$/, "");
-    return this.resolvedBaseUrl;
+    const prefix = (
+      this.explicitBaseUrl !== undefined
+        ? this.explicitBaseUrl
+        : `${source}/users/login-codes`
+    )
+      .trim()
+      .replace(/\/+$/, "");
+    this.prefixCache = { source, prefix };
+    return prefix;
   }
 
   private async send<T>(
@@ -479,7 +507,7 @@ export class LoginCodeService {
     signal: AbortSignal | undefined,
     headers?: Record<string, string>,
   ): Promise<T> {
-    const url = `${await this.prefix()}${path}`;
+    const url = `${this.prefix()}${path}`;
     const config: LoginCodeHttpConfig = { signal, timeout: this.timeout };
     if (headers) config.headers = headers;
 

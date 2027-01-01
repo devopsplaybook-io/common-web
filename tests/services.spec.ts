@@ -286,6 +286,29 @@ describe("Config injection", () => {
     expect(Config.snapshot()).toEqual({ SERVER_URL: "/api" });
     expect(Config.snapshot()).toBe(defaults);
   });
+
+  it("ignores undefined and non-string SERVER_URL values", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const defaults = Config.snapshot();
+
+    Config.set({ SERVER_URL: undefined });
+    expect(Config.snapshot()).toBe(defaults);
+    expect(await Config.get()).toEqual({ SERVER_URL: "/api" });
+    expect(warn).not.toHaveBeenCalled();
+
+    Config.set({ SERVER_URL: "https://api.example.com" });
+    const custom = Config.snapshot();
+    Config.set({ SERVER_URL: undefined });
+    Config.set({ SERVER_URL: null as unknown as string });
+    Config.set({ SERVER_URL: 42 as unknown as string });
+    Config.set({});
+    expect(Config.snapshot()).toBe(custom);
+    expect(await Config.get()).toEqual({ SERVER_URL: "https://api.example.com" });
+    expect(warn).not.toHaveBeenCalled();
+
+    Config.reset();
+    expect(await Config.get()).toEqual({ SERVER_URL: "/api" });
+  });
 });
 
 describe("Config URL normalisation", () => {

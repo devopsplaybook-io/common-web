@@ -5,6 +5,58 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2027-01-01
+
+### Added
+
+- Node-environment `tests/ssr-storage.spec.ts` proving a server-exposed global
+  `localStorage` is ignored with no browser globals and with a `window` but no
+  `document`, and that `AuthenticationStore` stays inert without a browser.
+- Tests for `useOfflineStatus`, `AuthenticationStore` storage-event filtering,
+  `useAppUpdate` reload rejection, the `useLoginCode` hidden-tab poll early
+  return, `LoginCodeService` invalid responses and reactive login-code service
+  flows.
+
+### Changed
+
+- `BrowserStorage` and `AuthService` now require both `window` and `document`
+  before reading `window.localStorage` in a `try/catch`, so a server runtime's
+  global `localStorage` (Node 22+ webstorage, Node 25/26 `--localstorage-file`)
+  is ignored during SSR.
+- `Config.set()` ignores `undefined` and non-string `SERVER_URL` values and
+  leaves the current value and frozen snapshot unchanged.
+- `LoginCodeService` validates `serverTime` on `create()`, validates all
+  required fields of `preview()` and validates `approved: true`, `expiresAt` and
+  `serverTime` on `approve()` and `status: "cancelled"` and `serverTime` on
+  `cancel()`, rejecting malformed payloads with `INVALID_RESPONSE`.
+- `LoginCodeService` memoises its request prefix by resolved config source and
+  follows later `Config.SERVER_URL` changes; an explicit `baseUrl` stays fixed.
+- `useLoginCode()` accepts a reactive `service` (`MaybeRefOrGetter`) and keys
+  the capabilities cache by service and `Config.SERVER_URL`, aborting and
+  resetting when the service changes; `LoginWithCodeCard` passes the prop
+  reactively and re-initialises its flow when `autoStart` is enabled.
+- `useLoginCode()` no longer starts the countdown ticker while the document is
+  hidden, aborts in-flight capability probes on `cancel()`, and refreshes
+  capabilities after `Config.set()`.
+- `AuthorizeDeviceCard` shows Try again only for retryable capability-probe
+  errors and disables the approve button after a successful approval.
+- `ServiceWorkerUpdate` arms its timeout before posting `SKIP_WAITING`, so a
+  synchronous `controllerchange` leaves no dangling timer.
+- `AxiosAuthInterceptor` caches the page origin at registration and keeps
+  absolute-first URL parsing; `BuildVersionProbe` documents the sequential
+  `2 × timeoutMs` fallback bound.
+- Updated `README.md` for the storage guards, config merging, login-code
+  validation and caching, reactive service prop, capability retry handling and
+  build-version probe fallback.
+- Raised coverage thresholds in `vitest.config.ts` to 98/94/99/99
+  (statements/branches/functions/lines) after the added tests improved coverage
+  to 98.54/95.4/100/99.61.
+
+### Fixed
+
+- Removed the unreachable renewal-failure return in
+  `AuthService.requestTokenRenewal`.
+
 ## [0.25.0] - 2027-01-01
 
 ### Added

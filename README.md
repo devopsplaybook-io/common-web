@@ -103,9 +103,10 @@ connectivity right after hydration. The default copy is the neutral
   to return to the operating-system preference. `setTheme()` and
   `toggleTheme()` are client-only: on the server (`typeof window ===
   "undefined"`) they are no-ops, so a server call cannot leak a preference into
-  the module-level state shared across SSR requests. When `localStorage` is
-  missing (SSR) or blocked (sandboxed iframe, privacy mode), the theme still
-  applies and only persistence is skipped.
+  the module-level state shared across SSR requests. When the browser globals
+  are unavailable (SSR) or `localStorage` is blocked (sandboxed iframe, privacy
+  mode), the theme still applies and only persistence is skipped; a global
+  `localStorage` exposed by a server runtime is ignored.
   The layer also injects a small pre-paint `<head>` script that applies
   `data-theme` from `localStorage` and `prefers-color-scheme` before first
   paint, so a stored dark preference no longer flashes the light theme during
@@ -147,19 +148,24 @@ connectivity right after hydration. The default copy is the neutral
   creates its own `AppUpdateService` with its own interval and
   `visibilitychange`/`online`/`focus` listeners. See "App update notice" below.
 - The update toolkit is also available as framework-agnostic services through
-  package deep imports: `BuildVersionProbe` (manifest probe with an
-  `/index.html` fallback), `AppUpdateService` (the scheduler behind the
-  composable, with `start()`, `stop()`, `checkNow({ minIntervalMs? })`,
-  `dismiss()`, `updateAvailable` and `latestBuildId`), and `ServiceWorkerUpdate`
-  (`acceptServiceWorkerUpdate`, which posts `SKIP_WAITING`, waits for
+  package deep imports: `BuildVersionProbe` (manifest probe with a sequential
+  `/index.html` fallback, so a hanging server can hold one probe for up to
+  `2 × timeoutMs`, 10 s per request by default), `AppUpdateService` (the
+  scheduler behind the composable, with `start()`, `stop()`,
+  `checkNow({ minIntervalMs? })`, `dismiss()`, `updateAvailable` and
+  `latestBuildId`), and `ServiceWorkerUpdate` (`acceptServiceWorkerUpdate`,
+  which posts `SKIP_WAITING`, arms its timeout before posting, waits for
   `controllerchange` and reloads once).
 - Services are available through package deep imports, for example
   `@devopsplaybook.io/common-web/services/AuthService`. `PreferencesService`
   and `RefreshIntervalService` guard every `localStorage` access through the
-  shared `BrowserStorage` helper, and `AuthService` guards its own access,
-  including reading the `localStorage` property itself. During SSR or with
-  blocked storage (a `SecurityError` from a sandboxed iframe or privacy mode)
-  reads return their documented fallback and writes are no-ops.
+  shared `BrowserStorage` helper, and `AuthService` guards its own access. Both
+  require `window` and `document` to exist before touching `window.localStorage`
+  (inside a `try/catch`, including reading the property itself), so a server
+  runtime that exposes a global `localStorage` (Node 22+ webstorage, Node 25/26
+  `--localstorage-file`) is ignored during SSR. During SSR or with blocked
+  storage (a `SecurityError` from a sandboxed iframe or privacy mode) reads
+  return their documented fallback and writes are no-ops.
 - `createAuthenticationStore()` returns the Pinia store definition; `Pinia`
   must be available in the consuming app.
 
@@ -258,7 +264,10 @@ toolkit assumes none.
 - `createBuildVersionProbe()` from
   `@devopsplaybook.io/common-web/services/BuildVersionProbe` resolves the latest
   build id. Pass `manifestUrl`/`fallbackShellUrl` when an app customizes
-  `baseURL` or `buildAssetsDir`.
+  `baseURL` or `buildAssetsDir`. It reads the manifest first and falls back to
+  `/index.html` only when the manifest is unavailable; the two requests run
+  sequentially, so a hanging server can delay a probe by up to `2 × timeoutMs`
+  (10 s per request by default).
 - `useAppUpdate()` schedules the checks and exposes the prompt state; mount it
   once per application (for example in `app.vue` or the root layout), because
   each call owns its own service, interval and event listeners.
@@ -365,9 +374,14 @@ throw `LoginCodeError` with a stable `code`, an optional HTTP `status` and a
 `UNAUTHENTICATED` and `FORBIDDEN`; transport and parsing failures map to
 `NETWORK`, `TIMEOUT`, `ABORTED`, `HTTP_ERROR`, `INVALID_RESPONSE` or `FAILED`.
 Messages are fixed and never include a code, a request token or a response body,
-so they are safe to log. `capabilities` and every `poll` status payload are
-type-validated against the documented fields; a missing or wrongly typed field
-throws `INVALID_RESPONSE`. `getAuthHeader` may return a header map or `{ headers }`
+so they are safe to log. `capabilities` and every `create`, `poll`, `preview`,
+`approve` and `cancel` payload are type-validated against the documented
+fields: the required strings (including `serverTime`), the `approved: true`
+literal and the `status: "cancelled"` literal. A missing or wrongly typed field
+throws `INVALID_RESPONSE`. The default request prefix is resolved from the
+current `Config.SERVER_URL` on each call and re-resolved when `Config.set()`
+changes it; an explicit `baseUrl` stays fixed regardless of config changes.
+`getAuthHeader` may return a header map or `{ headers }`
 and may be async; if it throws, the call fails with `UNAUTHENTICATED` rather than
 sending an unauthenticated approval. A rejected `onSession` does not turn a
 successful redemption into an error.
@@ -375,7 +389,9 @@ successful redemption into an error.
 ### `useLoginCode()`
 
 `useLoginCode({ service?, onSession? })` owns the device-side state machine and
-is safe during SSR (it touches browser APIs only in `onMounted`). It exposes:
+is safe during SSR (it touches browser APIs only in `onMounted`). `service`
+accepts a plain `LoginCodeService`, a ref or a getter, so replacing it
+re-initialises the flow against the new instance. It exposes:
 
 - `status`: `idle`, `creating`, `waiting`, `approved`, `expired`, `cancelled` or
   `error`; `code`, `formattedCode` (grouped as `BCDF-GHJK`), `error`,
@@ -389,16 +405,21 @@ is safe during SSR (it touches browser APIs only in `onMounted`). It exposes:
 polls every `pollIntervalMs` (2 seconds by default). A failed capability probe
 keeps its error code (`NETWORK`, `TIMEOUT`, `HTTP_ERROR`, …) so callers can
 retry; `LOGIN_CODE_UNAVAILABLE` is reserved for capabilities the server reports
-as `enabled: false` or `available: false`. When the displayed code
+as `enabled: false` or `available: false`. The successful capabilities result is
+cached per resolved service and `Config.SERVER_URL`, and the cache is
+invalidated when either changes (so a later `Config.set()` or a replacement
+service triggers a fresh probe). When the displayed code
 reaches its `codeExpiresAt`, the next poll is fired exactly at that deadline
 with `refreshCode: true`, so the server rotates the code promptly instead of
 showing "New code in 0s" until the next periodic poll. While the page is hidden
-polling pauses and in-flight requests are aborted; it resumes immediately on
-`visibilitychange` or `focus`. Poll failures back off exponentially (up to 30
+the countdown ticker does not start, polling pauses and in-flight requests are
+aborted; it resumes immediately on `visibilitychange` or `focus`. Poll failures
+back off exponentially (up to 30
 seconds) and stop after 5 consecutive failures. A rotation that returns a new
 code replaces the displayed one; otherwise no code is exposed again. `approved`
 stores the session and calls `onSession`; `expired`, `cancelled` and `failed`
-are terminal, as is `error`. `cancel()` is best-effort and a no-op outside
+are terminal, as is `error`. `cancel()` is best-effort, aborts any in-flight
+capability probe as well as the create/poll requests, and is a no-op outside
 `creating`/`waiting`. Unmounting aborts requests, clears timers and invalidates
 pending continuations.
 
@@ -422,7 +443,9 @@ Props: `service`, `autoStart` (default `true`), `onSession`
 and `labels` (a `Partial` of the English defaults: `title`, `instructions`,
 `codeLabel`, `preparing`, `waiting`, `approved`, `expired`, `cancelled`, `error`,
 `unavailable`, `refreshIn` / `expiresIn` (`{seconds}` placeholder), `copy`,
-`copied`, `cancel`, `usePassword`, `retry`). Events: `approved` with
+`copied`, `cancel`, `usePassword`, `retry`). The `service` prop is reactive:
+replacing it aborts the previous flow and, when `autoStart` is true, starts a new
+flow with the new service. Events: `approved` with
 `{ token, user }` (emitted after `onSession` settles), `cancel` and
 `use-password`, so the host can switch to its password form.
 
@@ -435,8 +458,10 @@ a password only when the capabilities say so. Props: `service` and `labels`
 `rateLimited`, `passwordRequired`, `unauthenticated`, `forbidden`, `network`,
 `generic`). Events: `approved` with the approval body and `cancel`. When the
 capability probe fails with a retryable error, the card shows the error and a
-Try again action that re-fetches capabilities; the unavailable state is reserved
-for capabilities the server disables. Error copy
+Try again action that re-fetches capabilities; non-retryable probe failures
+show their error copy without a retry action. The unavailable state is reserved
+for capabilities the server disables. After a successful approval the approve
+button is disabled. Error copy
 is local and generic; the server message is never rendered. Both cards render a
 live region only for status changes, and `AuthorizeDeviceCard` keeps the warning
 visible in every state.
@@ -759,8 +784,11 @@ effective target is allowed:
   parser and rejected when they resolve to another origin;
 - cross-origin requests to any other origin receive no token, do not trigger a
   token renewal, and fail closed when a target cannot be parsed;
+- absolute targets are parsed as absolute URLs first and only relative targets
+  fall back to the page origin, so scheme-relative and `http:host` forms that
+  point at another origin are rejected;
 - relative targets receive no token when the page origin is missing, opaque
-  (`"null"`) or invalid;
+  (`"null"`) or invalid; the page origin is captured when registration runs;
 - `allowedOrigins` entries are normalised to origins and an invalid entry
   throws `TypeError`;
 - registration is idempotent per Axios instance and returns `false` when
@@ -789,7 +817,10 @@ Config.reset(); // back to "/api"
 
 `Config.set()` trims whitespace and removes trailing slashes, so
 `"https://api.example.com///"` and `"/api/"` become `"https://api.example.com"`
-and `"/api"`. It warns when the URL uses `http:` and is not a loopback host
+and `"/api"`. `undefined` and non-string `SERVER_URL` values (for example
+`Config.set({ SERVER_URL: import.meta.env.VITE_SERVER_URL })` when unset) are
+ignored and leave the current value and frozen snapshot unchanged. It warns
+when the URL uses `http:` and is not a loopback host
 (`localhost`, `127.0.0.1`, `[::1]`) — on every `set` in development, and once
 in a production build. A non-same-origin
 `SERVER_URL` must use HTTPS and allow the application origin through CORS;
@@ -847,9 +878,14 @@ composables guard their browser-only access.
   the server renders `idle` (the card shows `Preparing a code…`); `LoginCodeService`
   touches no browser global and is safe to call from a server context.
 - `AuthService`, `PreferencesService` and `RefreshIntervalService` guard every
-  `localStorage` access, including reading the property itself: during SSR or
-  with blocked storage reads return their documented fallback and writes are
-  no-ops.
+  `localStorage` access, including reading the property itself: they require
+  both `window` and `document` to be defined and then read `window.localStorage`
+  inside a `try/catch`, so a server-exposed global `localStorage` (Node 22+
+  webstorage, Node 25/26 `--localstorage-file`) is ignored. During SSR or with
+  blocked storage reads return their documented fallback and writes are no-ops.
+- `tests/ssr-storage.spec.ts` exercises that guard in a Node environment,
+  including a fake global `localStorage` with no browser globals and with a
+  `window` but no `document`.
 
 Token storage, session renewal, `AUTH_UPDATED` propagation, cross-tab
 synchronisation and the opt-in Axios integration are browser-only: register the

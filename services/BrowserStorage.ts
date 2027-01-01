@@ -1,6 +1,12 @@
 function storage(): Storage | null {
+  // Require a browser document before touching storage: Node 22+ can expose a
+  // global `localStorage` (--experimental-webstorage, Node 25/26
+  // --localstorage-file) that must never be shared across SSR requests.
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return null;
+  }
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    return window.localStorage;
   } catch {
     // Access itself throws in sandboxed iframes and with blocked storage.
     return null;

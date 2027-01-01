@@ -65,29 +65,32 @@ function normalizeLoginPaths(paths: string[]): string[] {
     .filter((path) => path.length > 0);
 }
 
+function parseTarget(uri: string, page: string | null): URL | null {
+  try {
+    return new URL(uri);
+  } catch {
+    if (page === null) return null;
+    try {
+      return new URL(uri, page);
+    } catch {
+      return null;
+    }
+  }
+}
+
 function isAllowedTarget(
   uri: string,
   serverOrigin: string | null,
   allowedOrigins: Set<string>,
+  page: string | null,
 ): boolean {
   if (!uri || uri.trim().length === 0) return false;
 
-  let url: URL;
-  try {
-    url = new URL(uri);
-  } catch {
-    const origin = pageOrigin();
-    if (!origin) return false;
-    try {
-      url = new URL(uri, origin);
-    } catch {
-      return false;
-    }
-  }
+  const url = parseTarget(uri, page);
+  if (!url) return false;
 
   if (url.origin === "null") return false;
-  const origin = pageOrigin();
-  if (origin !== null && url.origin === origin) return true;
+  if (page !== null && url.origin === page) return true;
   if (serverOrigin !== null && url.origin === serverOrigin) return true;
   return allowedOrigins.has(url.origin);
 }
@@ -154,6 +157,7 @@ export function registerAxiosAuthInterceptors(
   const loginPaths = normalizeLoginPaths(
     options.loginPaths ?? DEFAULT_LOGIN_PATHS,
   );
+  const origin = pageOrigin();
 
   marked[REGISTRATION_MARKER] = true;
 
@@ -165,7 +169,9 @@ export function registerAxiosAuthInterceptors(
 
     const uri = effectiveUri(instance, config);
     const { SERVER_URL } = Config.snapshot();
-    if (!isAllowedTarget(uri, absoluteOrigin(SERVER_URL), allowedOrigins)) {
+    if (
+      !isAllowedTarget(uri, absoluteOrigin(SERVER_URL), allowedOrigins, origin)
+    ) {
       return config;
     }
 

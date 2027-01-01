@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, useId } from "vue";
+import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { useLoginCode } from "../composables/useLoginCode";
 import type { LoginCodeService } from "../services/LoginCodeService";
 
@@ -149,7 +149,7 @@ const copy = computed<LoginWithCodeCardLabels>(() => ({
 }));
 
 const loginCode = useLoginCode({
-  service: props.service,
+  service: () => props.service,
   onSession: handleSession,
 });
 
@@ -272,6 +272,13 @@ function emitUsePassword(): void {
 onMounted(() => {
   if (props.autoStart) void loginCode.start();
 });
+
+watch(
+  () => props.service,
+  () => {
+    if (props.autoStart) void loginCode.start();
+  },
+);
 
 onUnmounted(() => {
   if (copyTimer !== null) {

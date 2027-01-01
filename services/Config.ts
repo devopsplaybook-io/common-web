@@ -42,13 +42,11 @@ export default class Config {
     return { ...Config.snapshot() };
   }
 
-  static set(config: Partial<AppConfig>): void {
-    const next: Partial<AppConfig> = { ...config };
-    if (typeof config.SERVER_URL === "string") {
-      next.SERVER_URL = normalizeServerUrl(config.SERVER_URL);
-      warnAboutInsecureUrl(next.SERVER_URL);
-    }
-    Config.current = Object.freeze({ ...Config.current, ...next });
+  static set(config: { SERVER_URL?: string | undefined } = {}): void {
+    if (typeof config.SERVER_URL !== "string") return;
+    const SERVER_URL = normalizeServerUrl(config.SERVER_URL);
+    warnAboutInsecureUrl(SERVER_URL);
+    Config.current = Object.freeze({ ...Config.current, SERVER_URL });
   }
 
   static reset(): void {

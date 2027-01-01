@@ -3,9 +3,13 @@ import {
   onMounted,
   onUnmounted,
   ref,
+  toValue,
+  watch,
   type ComputedRef,
+  type MaybeRefOrGetter,
   type Ref,
 } from "vue";
+import Config from "../services/Config";
 import {
   LoginCodeError,
   LoginCodeService,
@@ -29,8 +33,13 @@ export const LOGIN_CODE_MAX_POLL_BACKOFF_MS = 30_000;
 const TICK_INTERVAL_MS = 1000;
 
 export interface UseLoginCodeOptions {
-  service?: LoginCodeService;
+  service?: MaybeRefOrGetter<LoginCodeService | undefined>;
   onSession?: (token: string, user: unknown) => void | Promise<void>;
+}
+
+interface CapabilitiesKey {
+  service: LoginCodeService;
+  serverUrl: string;
 }
 
 export interface UseLoginCodeResult {
@@ -69,10 +78,11 @@ function formatCode(value: string): string {
 export function useLoginCode(
   options: UseLoginCodeOptions = {},
 ): UseLoginCodeResult {
-  const service =
-    options.service ??
+  const fallbackService =
     // The composable owns `onSession`; an injected service may own it instead.
     new LoginCodeService();
+  const resolveService = (): LoginCodeService =>
+    toValue(options.service) ?? fallbackService;
   const sessionHandler = options.onSession;
 
   const status = ref<LoginCodeStatus>("idle");
@@ -86,7 +96,9 @@ export function useLoginCode(
   const expiryDeadline = ref<number | null>(null);
 
   let capabilitiesPromise: Promise<LoginCodeCapabilities | null> | null = null;
+  let capabilitiesPromiseKey: CapabilitiesKey | null = null;
   let capabilitiesController: AbortController | null = null;
+  let capabilitiesKey: CapabilitiesKey | null = null;
   let capabilitiesFailure: LoginCodeError | null = null;
   let inFlight: AbortController | null = null;
   let requestToken: string | null = null;
@@ -156,8 +168,15 @@ export function useLoginCode(
     clearTicker();
   }
 
+  function documentIsHidden(): boolean {
+    return typeof document !== "undefined" && document.visibilityState === "hidden";
+  }
+
   function startTicker(): void {
     clearTicker();
+    // Do not start the 1 s ticker for a tab that is already hidden; the
+    // visibility/focus handlers restart it when the tab becomes visible.
+    if (documentIsHidden()) return;
     tickTimer = setInterval(() => {
       clock.value = Date.now();
     }, TICK_INTERVAL_MS);
@@ -172,31 +191,64 @@ export function useLoginCode(
   function abortCapabilities(): void {
     capabilitiesController?.abort();
     capabilitiesController = null;
+    capabilitiesPromise = null;
+    capabilitiesPromiseKey = null;
   }
 
   function loadCapabilities(): Promise<LoginCodeCapabilities | null> {
-    if (capabilities.value) return Promise.resolve(capabilities.value);
-    if (capabilitiesPromise) return capabilitiesPromise;
+    const service = resolveService();
+    const key: CapabilitiesKey = {
+      service,
+      serverUrl: Config.snapshot().SERVER_URL,
+    };
+
+    if (
+      capabilities.value &&
+      capabilitiesKey?.service === key.service &&
+      capabilitiesKey.serverUrl === key.serverUrl
+    ) {
+      return Promise.resolve(capabilities.value);
+    }
+    if (
+      capabilitiesPromise &&
+      capabilitiesPromiseKey?.service === key.service &&
+      capabilitiesPromiseKey.serverUrl === key.serverUrl
+    ) {
+      return capabilitiesPromise;
+    }
+
+    // Drop a cached result or probe resolved for another service or config.
+    abortCapabilities();
+    capabilities.value = null;
+    capabilitiesKey = null;
+    capabilitiesFailure = null;
 
     const controller = new AbortController();
     capabilitiesController = controller;
     const promise = service
       .capabilities({ signal: controller.signal })
       .then((result) => {
+        if (capabilitiesController !== controller) return null;
         capabilitiesFailure = null;
         capabilities.value = result;
+        capabilitiesKey = key;
         return result;
       })
       .catch((caught) => {
-        capabilitiesFailure = toLoginCodeFailure(caught);
+        if (capabilitiesController === controller) {
+          capabilitiesFailure = toLoginCodeFailure(caught);
+        }
         return null;
       })
       .finally(() => {
         if (capabilitiesController === controller) capabilitiesController = null;
-        // A failed probe is retried by the next start/retry.
-        if (!capabilities.value) capabilitiesPromise = null;
+        if (capabilitiesPromise === promise) {
+          capabilitiesPromise = null;
+          capabilitiesPromiseKey = null;
+        }
       });
     capabilitiesPromise = promise;
+    capabilitiesPromiseKey = key;
     return promise;
   }
 
@@ -229,9 +281,7 @@ export function useLoginCode(
   async function poll(refreshCode = false): Promise<void> {
     if (status.value !== "waiting" || polling) return;
     if (typeof window === "undefined") return;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-      return;
-    }
+    if (documentIsHidden()) return;
 
     const flow = generation;
     const attempt = ++pollAttempt;
@@ -240,7 +290,7 @@ export function useLoginCode(
     polling = true;
 
     try {
-      const result = await service.poll(
+      const result = await resolveService().poll(
         requestToken ?? "",
         refreshCode
           ? { signal: controller.signal, refreshCode: true }
@@ -338,14 +388,12 @@ export function useLoginCode(
 
   function handleVisibilityChange(): void {
     if (typeof document === "undefined") return;
-    if (document.visibilityState === "hidden") pausePolling();
+    if (documentIsHidden()) pausePolling();
     else resumePolling();
   }
 
   function handleFocus(): void {
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-      return;
-    }
+    if (documentIsHidden()) return;
     resumePolling();
   }
 
@@ -387,7 +435,9 @@ export function useLoginCode(
     const controller = new AbortController();
     inFlight = controller;
     try {
-      const request = await service.create({ signal: controller.signal });
+      const request = await resolveService().create({
+        signal: controller.signal,
+      });
       if (flow !== generation) return;
       requestToken = request.requestToken;
       code.value = request.code;
@@ -415,13 +465,14 @@ export function useLoginCode(
     generation += 1;
     pollAttempt += 1;
     abortInFlight();
+    abortCapabilities();
     stopTimers();
     requestToken = null;
     status.value = "cancelled";
 
     if (token) {
       try {
-        await service.cancel(token);
+        await resolveService().cancel(token);
       } catch {
         // Best effort: the request may already be terminal server-side.
       }
@@ -431,6 +482,32 @@ export function useLoginCode(
   function retry(): Promise<void> {
     return start();
   }
+
+  function resetForServiceChange(): void {
+    generation += 1;
+    pollAttempt += 1;
+    abortInFlight();
+    abortCapabilities();
+    stopTimers();
+    capabilities.value = null;
+    capabilitiesKey = null;
+    capabilitiesFailure = null;
+    status.value = "idle";
+    code.value = null;
+    error.value = null;
+    session.value = null;
+    codeDeadline.value = null;
+    expiryDeadline.value = null;
+    requestToken = null;
+    failures = 0;
+  }
+
+  watch(
+    () => resolveService(),
+    (next, previous) => {
+      if (next !== previous) resetForServiceChange();
+    },
+  );
 
   onMounted(() => {
     if (typeof window === "undefined") return;
