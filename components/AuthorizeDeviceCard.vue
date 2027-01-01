@@ -124,6 +124,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import LoginCodeInput from "./LoginCodeInput.vue";
+import { normalizeLoginCode } from "../composables/loginCode";
 import {
   LoginCodeError,
   LoginCodeService,
@@ -278,10 +279,6 @@ const capabilitiesErrorMessage = computed(() =>
   capabilitiesError.value ? errorCopy(capabilitiesError.value.code) : null,
 );
 
-function normalizeCode(value: string): string {
-  return value.toUpperCase().replace(/[\s-]/g, "");
-}
-
 function errorCopy(code: LoginCodeErrorCode): string {
   switch (code) {
     case "INVALID_CODE":
@@ -352,7 +349,7 @@ function handleRequestError(
 async function submitCode(): Promise<void> {
   if (!available.value || busy.value || stage.value === "approved") return;
 
-  const code = normalizeCode(codeValue.value);
+  const code = normalizeLoginCode(codeValue.value);
   if (code.length !== codeLength.value) {
     codeError.value = copy.value.invalidCode;
     return;
@@ -397,7 +394,7 @@ async function approve(): Promise<void> {
 
   try {
     const result = await props.service.approve(
-      { code: normalizeCode(codeValue.value), password: password.value || undefined },
+      { code: normalizeLoginCode(codeValue.value), password: password.value || undefined },
       { signal: controller.signal },
     );
     if (activeController !== controller) return;
@@ -474,69 +471,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* Internal theme layer: host tokens win, theme-aware fallbacks otherwise. */
-.lc-theme {
-  --lc-space-xs: var(--space-xs, 0.25rem);
-  --lc-space-sm: var(--space-sm, 0.5rem);
-  --lc-space: var(--space-base, var(--space-md, 1rem));
-  --lc-space-lg: var(--space-lg, 1.5rem);
-  --lc-space-xl: var(--space-xl, 2rem);
-
-  --lc-surface: var(--color-surface, #fff);
-  --lc-raised: var(--color-surface-raised, #f5f5f5);
-  --lc-text: var(--color-text, #171717);
-  --lc-muted: var(--color-text-muted, #5f6368);
-  --lc-border: var(--color-border, #d6d6d6);
-  --lc-primary: var(--color-primary, #c62828);
-  --lc-primary-hover: var(--color-primary-hover, #a61f1f);
-  --lc-on-primary: var(--color-on-primary, #fff);
-  --lc-warning: var(--color-warning, #8a5a00);
-  --lc-danger: var(--color-error, var(--color-danger, #b3261e));
-  --lc-success: var(--color-success, #2e7d32);
-}
-
-@supports (background: color-mix(in srgb, red, blue)) {
-  .lc-theme {
-    --lc-raised: var(--color-surface-raised,
-      color-mix(in srgb, var(--lc-text) 5%, var(--lc-surface)));
-    --lc-warning-bg: color-mix(in srgb, var(--lc-warning) 14%, var(--lc-surface));
-    --lc-danger-bg: color-mix(in srgb, var(--lc-danger) 12%, var(--lc-surface));
-  }
-}
-
-@supports (color: light-dark(#000, #fff)) {
-  .lc-theme {
-    --lc-surface: var(--color-surface, light-dark(#fff, #1b242c));
-    --lc-text: var(--color-text, light-dark(#171717, #d7dee4));
-    --lc-muted: var(--color-text-muted, light-dark(#5f6368, #8a99a6));
-    --lc-border: var(--color-border, light-dark(#d6d6d6, #2e3a44));
-    --lc-primary: var(--color-primary, light-dark(#c62828, #ff8a80));
-    --lc-primary-hover: var(--color-primary-hover, light-dark(#a61f1f, #ffb4ab));
-    --lc-on-primary: var(--color-on-primary, light-dark(#fff, #171717));
-    --lc-warning: var(--color-warning, light-dark(#8a5a00, #f0b429));
-    --lc-danger: var(--color-error, var(--color-danger, light-dark(#b3261e, #ff8a80)));
-    --lc-success: var(--color-success, light-dark(#2e7d32, #66bb6a));
-  }
-}
-
-.authorize-device-card {
-  max-width: 32rem;
-  color: var(--lc-text);
-}
-
-.authorize-device-card--card {
-  padding: clamp(var(--lc-space), 3vw, var(--lc-space-xl));
-  background: var(--lc-surface);
-  border: 1px solid var(--lc-border);
-  border-radius: var(--radius-lg, 0.5rem);
-  box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 10%));
-}
-
-.authorize-device-title {
-  margin: 0 0 var(--lc-space-sm);
-  font-size: var(--text-xl, 1.25rem);
-  line-height: 1.3;
-}
+@import "../assets/css/login-code.css";
 
 .authorize-device-warning {
   padding: var(--lc-space-sm) var(--lc-space);
@@ -572,16 +507,6 @@ onUnmounted(() => {
 
 .authorize-device-button {
   align-self: flex-start;
-  padding: var(--lc-space-sm) var(--lc-space);
-  font: inherit;
-  font-size: var(--text-sm, 0.875rem);
-  border-radius: var(--radius-md, 0.375rem);
-  cursor: pointer;
-}
-
-.authorize-device-button:focus-visible {
-  outline: 2px solid var(--lc-primary);
-  outline-offset: 2px;
 }
 
 .authorize-device-button:disabled {
@@ -589,27 +514,8 @@ onUnmounted(() => {
   cursor: not-allowed;
 }
 
-.authorize-device-button-primary {
-  color: var(--lc-on-primary);
-  background: var(--lc-primary);
-  border: 1px solid var(--lc-primary);
-}
-
-.authorize-device-button-primary:hover:not(:disabled) {
-  background: var(--lc-primary-hover);
-  border-color: var(--lc-primary-hover);
-}
-
-.authorize-device-button-secondary {
-  color: var(--lc-text);
-  background: transparent;
-  border: 1px solid var(--lc-border);
-}
-
 .authorize-device-error {
   margin: var(--lc-space-sm) 0;
-  color: var(--lc-danger);
-  font-size: var(--text-sm, 0.875rem);
   font-weight: 600;
 }
 

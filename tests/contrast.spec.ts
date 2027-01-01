@@ -147,6 +147,27 @@ describe("text and status color contrast (WCAG AA)", () => {
     }
   });
 
+  it("meets AA contrast for the AlertMessages neutral light-dark() fill", () => {
+    const source = readFileSync(
+      resolve(packedDirectory!, "components/AlertMessages.vue"),
+      "utf8",
+    );
+    const match = source.match(
+      /--alert-message-neutral:\s*light-dark\(\s*(#[0-9a-fA-F]{3,8})\s*,\s*(#[0-9a-fA-F]{3,8})\s*\)/,
+    );
+    expect(
+      match,
+      "AlertMessages must give --alert-message-neutral a light-dark() fallback",
+    ).not.toBeNull();
+    for (const fill of [match![1]!, match![2]!]) {
+      const ratio = contrastRatio("#fff", fill);
+      expect(
+        ratio,
+        `AlertMessages neutral ${fill} on #fff is ${ratio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(AA_MINIMUM);
+    }
+  });
+
   it("keeps both dark blocks consistent", () => {
     const css = readFileSync(
       resolve(packedDirectory!, "assets/css/tokens.css"),

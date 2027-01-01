@@ -122,6 +122,7 @@ onUnmounted(() => {
 .alert-messages {
   --alert-message-text: var(--color-text-inverse, #fff);
   --alert-message-neutral: #546e7a;
+  --alert-message-dismiss-hover: rgb(255 255 255 / 20%);
   --alert-message-success: var(--color-success, #2e7d32);
   --alert-message-on-success: var(--color-on-success, #fff);
   --alert-message-warning: var(--color-warning, #8a5a00);
@@ -163,7 +164,7 @@ onUnmounted(() => {
 }
 
 .alert-message-dismiss:hover {
-  background: rgb(255 255 255 / 20%);
+  background: var(--alert-message-dismiss-hover);
 }
 
 .alert-message-dismiss:focus-visible {
@@ -189,6 +190,8 @@ onUnmounted(() => {
 
 @supports (color: light-dark(#000, #fff)) {
   .alert-messages {
+    --alert-message-neutral: light-dark(#546e7a, #37474f);
+    --alert-message-dismiss-hover: light-dark(rgb(255 255 255 / 20%), rgb(0 0 0 / 20%));
     --alert-message-success: var(--color-success, light-dark(#2e7d32, #43a047));
     --alert-message-on-success: var(--color-on-success, light-dark(#fff, #171717));
     --alert-message-warning: var(--color-warning, light-dark(#8a5a00, #f0b429));

@@ -5,6 +5,37 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2027-01-01
+
+### Added
+
+- Shared `assets/css/login-code.css` stylesheet holding the `.lc-theme` token
+  layer and the card/button/error primitives imported by `LoginCodeInput`,
+  `LoginWithCodeCard` and `AuthorizeDeviceCard` (single source, no duplicated
+  `.lc-theme` blocks; standalone token-less hosts keep their per-component
+  `light-dark()`/`color-mix()` fallbacks).
+- `./assets/*` package export so hosts can import the shipped stylesheets
+  directly (for example `@devopsplaybook.io/common-web/assets/css/tokens.css`).
+- Shared `normalizeLoginCode` helper in `composables/loginCode.ts`, used by
+  `LoginCodeInput` and `AuthorizeDeviceCard`.
+
+### Changed
+
+- Removed the unused `--lc-space-lg` and `--lc-danger-bg` declarations from the
+  login-code theme layer.
+- Tokenised hardcoded sizes/values in the login-code components (card
+  `max-width`, code font size and letter spacing, input letter spacing),
+  `Loading` (width, minimum width, margins, animation duration) and
+  `AlertMessages` (neutral fill and dismiss-hover overlay).
+- `AlertMessages` now gives its neutral fill and dismiss-hover overlay
+  `light-dark()` fallbacks matching the host light/dark theme.
+- `tests/theme-contract.spec.ts` follows the shared stylesheet via its
+  relative `@import`, adds unused-`--lc-*` and dark-palette parity assertions,
+  checks the `./assets/*` export and covers `AlertMessages` raw colour literals;
+  `tests/no-nuxt-autoimports.spec.ts` validates stylesheet `@import` specifiers
+  and `tests/contrast.spec.ts` checks the AlertMessages neutral `light-dark()`
+  fallbacks.
+
 ## [0.24.0] - 2027-01-01
 
 ### Changed

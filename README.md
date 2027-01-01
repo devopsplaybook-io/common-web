@@ -514,6 +514,10 @@ from the host application's tokens, so they work in the Nuxt layer (which ships
 `assets/css/tokens.css`) and when the SFCs are imported directly into a plain
 Vue/Nuxt app that defines only a partial palette. Every component root carries
 the `lc-theme` class and maps the host tokens onto internal `--lc-*` variables.
+The `.lc-theme` layer and the shared card/button/error primitives live once in
+`assets/css/login-code.css`, imported by each of the three SFCs through a
+relative `@import` ([direct stylesheet import](#tokens-and-app-shell-styles) is
+also exported).
 
 `AppUpdateNotice` follows the same rule for its five colour tokens
 (`--color-text`, `--color-surface-raised`, `--color-border`, `--color-primary`
@@ -526,7 +530,10 @@ not loaded.
 colours: `--color-success`, `--color-warning`, `--color-error` and their
 `--color-on-*` labels are mapped onto internal `--alert-message-*` and
 `--offline-banner-*` variables with `light-dark()` fallbacks that mirror the
-layer's dark palette (brighter fills with dark labels). Status banners therefore
+layer's dark palette (brighter fills with dark labels). Its neutral fill and
+dismiss-hover overlay also have `light-dark()` fallbacks
+(`light-dark(#546e7a, #37474f)` and
+`light-dark(rgb(255 255 255 / 20%), rgb(0 0 0 / 20%))`). Status banners therefore
 keep AA contrast and follow the host light/dark theme in token-less hosts.
 
 No token is strictly required: each has a fallback. For a faithful theme, define:
@@ -545,7 +552,7 @@ No token is strictly required: each has a fallback. For a faithful theme, define
 
 Optional: `--color-surface-raised` (otherwise derived with `color-mix()` as 5 %
 of the text colour over the surface, tinted with the host palette) and either
-`--space-base` or `--space-md` (plus `--space-xs/sm/lg/xl` when present). Host
+`--space-base` or `--space-md` (plus `--space-xs/sm/xl` when present). Host
 tokens always win; the fallbacks only fill the gaps.
 
 Warning and error states are callouts — text in `--lc-text` on a tinted (or
@@ -575,7 +582,6 @@ ancestor without redefining the whole host palette:
 .lc-theme {
   --lc-space-sm: var(--space-sm, 0.5rem);
   --lc-space: var(--space-base, var(--space-md, 1rem));
-  --lc-space-lg: var(--space-lg, 1.5rem);
   --lc-space-xl: var(--space-xl, 2rem);
 
   --lc-surface: var(--color-surface, #fff);
@@ -591,6 +597,12 @@ ancestor without redefining the whole host palette:
   --lc-success: var(--color-success, #2e7d32);
 }
 ```
+
+The component-local sizing tokens can be overridden the same way:
+`--lc-card-max-width` (`30rem` on the login-with-code card, `32rem` on the
+authorize-device card), `--lc-code-font-size` (`2.5rem`) and
+`--lc-code-letter-spacing` (`0.15em`) on the displayed code, and
+`--lc-input-letter-spacing` (`0.2em`) on the code input field.
 
 Embed the cards in an existing card or section with `variant="plain"` (no border,
 radius, background, shadow or outer padding) and match the heading structure with
@@ -608,8 +620,12 @@ radius, background, shadow or outer padding) and match the heading structure wit
 ```
 
 `tests/theme-contract.spec.ts` guards the contract: no raw colour literals in
-colour declarations, only documented host tokens, `--color-on-primary` shipped in
-every theme block, and the spacing bridge through `--lc-space`.
+colour declarations (including the shared `assets/css/login-code.css` and
+`AlertMessages`), only documented host tokens, `--color-on-primary` shipped in
+every theme block, dark-palette parity between the two dark token blocks, no
+unused `--lc-*` declarations, the single shared login-code stylesheet imported
+by every login-code SFC, the `./assets/*` export, and the spacing bridge through
+`--lc-space`.
 
 ## Testing the theming contract
 
@@ -847,6 +863,11 @@ exercised by `npm test` and by both CI workflows.
 ## Tokens and app-shell styles
 
 The layer loads `assets/css/tokens.css` and `assets/css/app-shell.css`.
+`assets/css/login-code.css` is loaded by the login-code SFCs that import it (it
+is not part of the layer `css` array), and hosts can import the shipped
+stylesheets directly through the exported `./assets/*` path, for example
+`import "@devopsplaybook.io/common-web/assets/css/tokens.css"` and
+`import "@devopsplaybook.io/common-web/assets/css/login-code.css"`.
 Tokens include `--color-*` (including the per-status foreground tokens
 `--color-on-primary`, `--color-on-success`, `--color-on-error` and
 `--color-on-warning` used with `--color-primary`, `--color-success`,
@@ -941,7 +962,10 @@ deliberately no `types` or `exports.types` entry: type information comes from
 the `.ts`/`.vue` sources themselves and deep imports resolve through the
 `exports` map under Nuxt module resolution. `sideEffects` whitelists CSS and
 `.vue` files so component styles and the token stylesheets are never
-tree-shaken, while the side-effect-free `.ts` modules can be. `npm run build`
+tree-shaken, while the side-effect-free `.ts` modules can be. The `exports` map
+also exposes `./assets/*` so the shipped stylesheets can be imported directly
+(`@devopsplaybook.io/common-web/assets/css/login-code.css`, `.../tokens.css`,
+`.../app-shell.css`), while `./docs/*` is not exported. `npm run build`
 fails when any public file is missing from the packed tarball, and the packed
 archive is what `npm test` runs against.
 

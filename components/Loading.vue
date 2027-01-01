@@ -19,9 +19,13 @@ withDefaults(defineProps<{ size?: "small" | "large"; label?: string }>(), {
 .loading-indicator {
   --loading-color: currentColor;
   --loading-gradient: no-repeat linear-gradient(var(--loading-color) 0 0);
-  width: 15%;
-  min-width: 2rem;
-  margin: 20% auto;
+  --loading-width: 15%;
+  --loading-min-width: 2rem;
+  --loading-margin: 20% auto;
+  --loading-duration: 2s;
+  width: var(--loading-width);
+  min-width: var(--loading-min-width);
+  margin: var(--loading-margin);
   aspect-ratio: 1;
   background:
     var(--loading-gradient) 0% 50%,
@@ -31,14 +35,16 @@ withDefaults(defineProps<{ size?: "small" | "large"; label?: string }>(), {
 }
 
 .loading-indicator-small {
-  width: 3rem;
-  margin-top: 0.5rem;
-  margin-bottom: 0.5rem;
+  --loading-width: 3rem;
+  --loading-small-margin: 0.5rem;
+  width: var(--loading-width);
+  margin-top: var(--loading-small-margin);
+  margin-bottom: var(--loading-small-margin);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .loading-indicator {
-    animation: dpb-loading 2s infinite linear;
+    animation: dpb-loading var(--loading-duration) infinite linear;
   }
 }
 
