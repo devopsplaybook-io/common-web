@@ -92,21 +92,30 @@ shipped or executed inside a consuming application. A vulnerability that exists
 only in that toolchain is a build-environment risk, not a runtime risk for
 consumers.
 
-Accepted development-only advisories (2026-12-16, from `npm audit --json`
+Accepted development-only advisories (2027-01-01, from `npm audit --json`
 against `package-lock.json`):
 
 | Advisory | Package | Severity | Path | Status |
 | --- | --- | --- | --- | --- |
-| GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g | `glob` 13.0.7 (fixed in 14.0.6) | moderate | `@vue/test-utils` → `js-beautify` → `glob`; `glob` also depends on the vulnerable `minimatch` below | No non-breaking fix because `js-beautify@2.0.3` requires `glob ^13.0.6`; `--force` and overrides rejected. GHSA-3g3m-2fjr-6pw4 was fixed by the applied `13.0.6` → `13.0.7` update |
-| GHSA-g3hv-75wg-m249 (fixed in 11.0.1), GHSA-c859-jr93-m5j4 (fixed in 11.0.8) | `minimatch` 10.2.6 (fixed in 11.0.8) | moderate | `@vue/test-utils` → `js-beautify` → `editorconfig`/`glob` → `minimatch`; `nuxt` → `@nuxt/nitro-server` → `nitropack` → `archiver` → `readdir-glob` → `minimatch` | Only `npm audit fix --force` (downgrades `nuxt` to 4.6.3 or `@vue/test-utils` to 2.4.11), rejected. `minimatch@11.0.10` under `@vercel/nft` → `glob@14.0.7` is not affected |
-| 22 advisories: GHSA-25mm-r35j-6hgm, GHSA-mhqm-9wj8-w7r4, GHSA-jmj2-9c5q-vw73, GHSA-hqgx-p3r3-2cfg, GHSA-gvrf-jx37-rjv5, GHSA-6wwr-g865-f46r, GHSA-4pf9-5fpx-xmr6, GHSA-3wwj-8j6r-q339, GHSA-98v3-7xjr-fg83, GHSA-wpwg-r92p-fjjh, GHSA-rgjp-p5j7-w36x, GHSA-qv2w-fc3h-pm27, GHSA-mpg7-vg3p-wc3m, GHSA-ffhw-4r4q-5cwv, GHSA-7c32-79xj-j3jp, GHSA-72fp-85cc-g945, GHSA-xm6h-2993-3ch9, GHSA-9hmx-4f52-v64x, GHSA-9239-v992-p74f, GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325 (all high) and GHSA-p96f-8xj2-g85p (moderate) | `tar` 7.5.24 (fixed in 8.0.2) | high | `nuxt` → `@nuxt/nitro-server` → `nitropack` → `@vercel/nft` → `@mapbox/node-pre-gyp` → `tar` | No compatible fix: `@mapbox/node-pre-gyp@2.0.3` pins `tar ^7.4.0`, no newer stable release widens it (`2.0.4-pre.0` is a prerelease that still requires `^7.4.0`), and there is no 7.x fix; `--force` and overrides rejected |
+| GHSA-ph72-6qx5-m2gq (fixed in 15.0.5), GHSA-w4g8-mp59-hhc3 (fixed in 15.0.14) | `glob` 14.0.9 (fixed in 15.0.14) | moderate | `nuxt` → `@nuxt/nitro-server` → `nitropack` → `@vercel/nft` → `glob` | No compatible fix: `@vercel/nft@1.11.23` (latest) requires `glob ^14.0.7`, so the nested `glob` stays in 14.x, and the fixes are only in `glob` 15.x; `--force` and overrides rejected. The top-level `glob` 15.0.21 (via `@vue/test-utils` → `js-beautify@2.1.0`) is fixed |
+| GHSA-g3hv-75wg-m249 (fixed in 11.0.1), GHSA-c859-jr93-m5j4 (fixed in 11.0.8) | `minimatch` 10.2.6 (fixed in 11.0.8) | moderate | `nuxt` → `@nuxt/nitro-server` → `nitropack` → `archiver` → `readdir-glob` → `minimatch` | No compatible fix: `archiver@8.0.0` (latest) requires `readdir-glob ^3.0.0`, `readdir-glob@3.0.1` (latest 3.x) requires `minimatch ^10.2.2`, and the fixes are in `minimatch` 11.x (`readdir-glob@4.0.1` requires `minimatch ^11.0.1` but is outside `archiver`'s range); `--force` and overrides rejected. Every other `minimatch` install (`11.0.33` under `glob@15.0.21`, `editorconfig@4.0.3` and `@vercel/nft`) is fixed |
+| 33 advisories: GHSA-25mm-r35j-6hgm, GHSA-mhqm-9wj8-w7r4, GHSA-jmj2-9c5q-vw73, GHSA-hqgx-p3r3-2cfg, GHSA-gvrf-jx37-rjv5, GHSA-6wwr-g865-f46r, GHSA-4pf9-5fpx-xmr6, GHSA-3wwj-8j6r-q339, GHSA-98v3-7xjr-fg83, GHSA-wpwg-r92p-fjjh, GHSA-rgjp-p5j7-w36x, GHSA-qv2w-fc3h-pm27, GHSA-mpg7-vg3p-wc3m, GHSA-ffhw-4r4q-5cwv, GHSA-7c32-79xj-j3jp, GHSA-72fp-85cc-g945, GHSA-xm6h-2993-3ch9, GHSA-9hmx-4f52-v64x, GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325 and GHSA-9239-v992-p74f (high); GHSA-p96f-8xj2-g85p, GHSA-5vw7-xqq4-x9hg, GHSA-5mp5-f8vr-fwgg, GHSA-qm2x-gh7j-rqqf, GHSA-8282-h5g3-523j, GHSA-844h-fxvq-x544, GHSA-p4w4-63wp-74wq and GHSA-fv35-hr65-fh5c (moderate); GHSA-hjrx-998g-jwmr, GHSA-9pfw-68pj-348w, GHSA-2h56-6pjq-xv8m and GHSA-q375-c72j-q2hj (low) | `tar` 7.5.24 (fixed in 8.2.1) | high | `nuxt` → `@nuxt/nitro-server` → `nitropack` → `@vercel/nft` → `@mapbox/node-pre-gyp` → `tar` | No compatible fix: `@mapbox/node-pre-gyp@2.0.3` (latest; `2.0.4-pre.0` is a prerelease that still requires `^7.4.0`) pins `tar ^7.4.0`, `7.5.24` is the latest 7.x release, and the fixes are only in `tar` 8.x; `--force` and overrides rejected |
 
-`npm audit` reports these advisories as 14 entries (0 low, 13 moderate, 1 high)
+The non-breaking `npm audit fix` applied with this refresh resolved the previous
+toolchain findings: `node-forge` 1.4.4 → 1.7.0, `js-beautify` 2.0.3 → 2.1.0,
+`glob` 13.0.7 → 15.0.21, `editorconfig` 3.0.2 → 4.0.3, `@vercel/nft` 1.11.18 →
+1.11.23, `path-scurry` 2.0.2 → 4.1.8, `commander` 14.0.3 → 15.1.0,
+`brace-expansion` 5.0.12 → 5.1.6, `@isaacs/nonrecursive-glob-match` 1.1.0 →
+1.1.15, `readdir-glob` 3.0.0 → 3.0.1, `@one-ini/wasm` 0.2.1 → 0.2.3, and the
+nested `glob` 14.0.7 → 14.0.9 and `minimatch` 11.0.10 → 11.0.33 under
+`@vercel/nft`.
+
+`npm audit` reports these advisories as 12 entries (0 low, 11 moderate, 1 high)
 because they aggregate through `@nuxt/nitro-server`, `@nuxt/nitro-v3-server`,
-`@nuxt/vite-builder`, `@nuxt/vite-server`, `nuxt`, `nitropack`, `archiver`,
-`readdir-glob`, `@vue/test-utils`, `js-beautify`, `editorconfig`, `glob`,
-`minimatch` and `tar` (2 glob, 2 minimatch and 22 tar advisories). Every entry
-is reachable only through `devDependencies`.
+`@nuxt/vite-builder`, `@nuxt/vite-server`, `nuxt`, `nitropack`, `@vercel/nft`,
+`archiver`, `readdir-glob`, `glob`, `minimatch` and `tar` (2 glob, 2 minimatch
+and 33 tar advisories, of which 21 high, 8 moderate and 4 low). Every entry is
+reachable only through `devDependencies`.
 
 Do not silence advisories with `npm audit fix --force`, npm `overrides`, or a
 Nuxt or `@vue/test-utils` downgrade. Re-run both audits after every dependency
