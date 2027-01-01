@@ -1,6 +1,7 @@
 import { defineComponent, h } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeLoginCode } from "@devopsplaybook.io/common-web/composables/loginCode";
 import {
   LOGIN_CODE_MAX_POLL_FAILURES,
   useLoginCode,
@@ -1018,5 +1019,13 @@ describe("useLoginCode cancel, retry and lifecycle", () => {
 
     expect(pollSignal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("normalizeLoginCode", () => {
+  it("uppercases codes and strips whitespace and hyphens", () => {
+    expect(normalizeLoginCode("ab-cd ef")).toBe("ABCDEF");
+    expect(normalizeLoginCode("  a\tb\nc ")).toBe("ABC");
+    expect(normalizeLoginCode("bcdf-ghjk")).toBe("BCDFGHJK");
   });
 });

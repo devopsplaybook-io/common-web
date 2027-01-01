@@ -31,6 +31,46 @@ function discoverShippedFiles(root: string): string[] {
 
 const SHIPPED_FILES = discoverShippedFiles(SOURCE_ROOT);
 
+function discoverShippedCssAssets(root: string): string[] {
+  const files: string[] = [];
+  const walk = (directory: string): void => {
+    for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+      const relativePath = posix.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        walk(relativePath);
+      } else if (entry.isFile() && entry.name.endsWith(".css")) {
+        files.push(relativePath);
+      }
+    }
+  };
+  walk("assets");
+  return files.sort();
+}
+
+const SHIPPED_CSS_ASSETS = discoverShippedCssAssets(SOURCE_ROOT);
+
+const LOGIN_CODE_COMPONENTS = [
+  "components/LoginCodeInput.vue",
+  "components/LoginWithCodeCard.vue",
+  "components/AuthorizeDeviceCard.vue",
+];
+
+function styleBlocksOf(source: string): string[] {
+  return [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(
+    (match) => match[1]!,
+  );
+}
+
+function styleImportSpecifiers(css: string): string[] {
+  const specifiers: string[] = [];
+  for (const match of css.matchAll(
+    /@import\s+(?:url\(\s*)?["']?([^"'()\s;]+)["']?\s*\)?/g,
+  )) {
+    specifiers.push(match[1]!);
+  }
+  return specifiers;
+}
+
 // Identifiers only available through a Nuxt application context.
 const FORBIDDEN = [
   "#imports",
@@ -121,7 +161,8 @@ describe("shipped sources do not depend on Nuxt", () => {
       expect(source, `${file} must not use dynamic import() or require()`).not.toMatch(
         /\b(?:import|require)\s*\(/,
       );
-      for (const specifier of importedSpecifiers(source)) {
+      const scriptSource = source.replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
+      for (const specifier of importedSpecifiers(scriptSource)) {
         const allowed =
           ALLOWED_THIRD_PARTY_IMPORTS.has(specifier) ||
           resolvesToShippedFile(specifier, file);
@@ -130,6 +171,39 @@ describe("shipped sources do not depend on Nuxt", () => {
           `${file} imports ${specifier}`,
         ).toBe(true);
       }
+    }
+  });
+
+  it("only uses relative shipped CSS assets in style @import rules", () => {
+    for (const file of SHIPPED_FILES) {
+      if (!file.endsWith(".vue")) continue;
+      for (const css of styleBlocksOf(sourceOf(file))) {
+        for (const specifier of styleImportSpecifiers(css)) {
+          expect(
+            specifier.startsWith("./") || specifier.startsWith("../"),
+            `${file} must use a relative CSS @import, got "${specifier}"`,
+          ).toBe(true);
+          const resolved = posix.normalize(
+            posix.join(posix.dirname(file), specifier),
+          );
+          expect(
+            SHIPPED_CSS_ASSETS.includes(resolved),
+            `${file} CSS @import "${specifier}" must resolve to a shipped stylesheet under assets/`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("imports the shared login-code stylesheet from the login-code components", () => {
+    for (const file of LOGIN_CODE_COMPONENTS) {
+      const specifiers = styleBlocksOf(sourceOf(file)).flatMap(
+        styleImportSpecifiers,
+      );
+      expect(
+        specifiers,
+        `${file} must import the shared login-code stylesheet`,
+      ).toContain("../assets/css/login-code.css");
     }
   });
 

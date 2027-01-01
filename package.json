@@ -1,6 +1,6 @@
 {
   "name": "@devopsplaybook.io/common-web",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Shared Nuxt layer for DevOpsPlaybook web applications",
   "license": "ISC",
   "repository": {
@@ -20,6 +20,7 @@
   "main": "./nuxt.config.ts",
   "exports": {
     ".": "./nuxt.config.ts",
+    "./assets/*": "./assets/*",
     "./components/*": "./components/*",
     "./composables/*": "./composables/*",
     "./services/*": "./services/*",
