@@ -5,6 +5,18 @@ All notable changes to this project are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2027-01-02
+
+### Added
+
+- `ClipboardWriteText` in `services/ClipboardService`: copies text through
+  `navigator.clipboard.writeText` and falls back to a temporary readonly
+  textarea with `document.execCommand("copy")` on insecure (plain-HTTP)
+  origins, rejecting when the fallback copy fails or when no browser document
+  is available.
+- Tests covering the Clipboard API path, fallback paths and the no-document
+  server guard.
+
 ## [0.27.0] - 2027-01-01
 
 ### Changed

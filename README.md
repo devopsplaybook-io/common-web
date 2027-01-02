@@ -164,6 +164,14 @@ connectivity right after hydration. The default copy is the neutral
   and `ServiceWorkerUpdate` (`acceptServiceWorkerUpdate`,
   which posts `SKIP_WAITING`, arms its timeout before posting, waits for
   `controllerchange` and reloads once).
+- `ClipboardWriteText(text)` from `services/ClipboardService` copies text with
+  `navigator.clipboard.writeText` when available and falls back to a temporary
+  readonly textarea with `document.execCommand("copy")` on insecure
+  (plain-HTTP) origins, where the Clipboard API is missing. It rejects with
+  `Clipboard copy failed` when the fallback copy returns `false`, and without
+  a browser document it rejects with `Clipboard is unavailable without a
+  browser document`; it is safe to import on the server because no browser
+  global is read until it is called.
 - Services are available through package deep imports, for example
   `@devopsplaybook.io/common-web/services/AuthService`. `PreferencesService`
   and `RefreshIntervalService` guard every `localStorage` access through the
