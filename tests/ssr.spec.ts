@@ -28,6 +28,7 @@ import {
 import { useTheme } from "@devopsplaybook.io/common-web/composables/useTheme";
 import { PreferencesService } from "@devopsplaybook.io/common-web/services/PreferencesService";
 import { RefreshIntervalService } from "@devopsplaybook.io/common-web/services/RefreshIntervalService";
+import { ClipboardWriteText } from "@devopsplaybook.io/common-web/services/ClipboardService";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -36,6 +37,12 @@ afterEach(() => {
 describe("SSR rendering", () => {
   it("runs without browser globals", () => {
     expect(typeof document).toBe("undefined");
+  });
+
+  it("rejects clipboard writes without a browser document", async () => {
+    await expect(ClipboardWriteText("hello")).rejects.toThrow(
+      "Clipboard is unavailable without a browser document",
+    );
   });
 
   it("renders the shipped components on the server", async () => {
